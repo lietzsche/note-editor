@@ -206,6 +206,9 @@ export function GuideView({ isAuthenticated = false, username = null }: Props) {
           </div>
           <div className="guide-topbar__actions">
             <ThemeToggle compact />
+            <SpaLink to="/api-docs" className="guide-back-link">
+              API 명세
+            </SpaLink>
             <SpaLink to={destinationPath} className="guide-back-link">
               {destinationLabel}
             </SpaLink>

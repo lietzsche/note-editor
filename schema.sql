@@ -73,6 +73,19 @@ CREATE TABLE IF NOT EXISTS admin_password_resets (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  token_prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  scopes TEXT NOT NULL DEFAULT 'read,write',
+  last_used_at TEXT,
+  expires_at TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_pages_user_sort ON pages(user_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_pages_user_group_sort ON pages(user_id, group_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_pages_user_deleted_at ON pages(user_id, deleted_at);
@@ -86,3 +99,5 @@ CREATE INDEX IF NOT EXISTS idx_share_tokens_note_id ON share_tokens(note_id);
 CREATE INDEX IF NOT EXISTS idx_share_tokens_expires ON share_tokens(expires_at) WHERE expires_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_admin_password_resets_created_at ON admin_password_resets(created_at);
 CREATE INDEX IF NOT EXISTS idx_admin_password_resets_target_user ON admin_password_resets(target_user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user_created ON api_tokens(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);

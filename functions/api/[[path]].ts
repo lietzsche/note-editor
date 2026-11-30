@@ -27,6 +27,21 @@ import {
   upsertShareToken,
   deactivateShareToken,
 } from "./_lib/share";
+import {
+  API_TOKEN_MAX_COUNT,
+  API_TOKEN_NAME_MAX_LENGTH,
+  extractBearerToken,
+  generateApiToken,
+  hashApiToken,
+  normalizeRequestedScopes,
+  parseTokenScopes,
+  requireAuth,
+} from "./_lib/apiToken";
+import {
+  buildLlmsTxt,
+  buildMarkdownApiDocs,
+  buildOpenApiSpec,
+} from "./_lib/apiSpec";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -375,7 +390,17 @@ async function recordAuditLog(db: D1Database, eventType: string, username: strin
     .run();
 }
 
+function rejectBearerOnSessionOnlyRoute(c: Context<{ Bindings: Env }>) {
+  if (extractBearerToken(c.req.header("authorization")).present) {
+    return err("FORBIDDEN", "이 작업은 브라우저 세션에서만 가능합니다.", 403);
+  }
+  return null;
+}
+
 app.post("/api/auth/logout", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   let scope: "current" | "all" = "current";
   const rawBody = await c.req.text();
   if (rawBody.trim()) {
@@ -405,6 +430,9 @@ app.post("/api/auth/logout", async (c) => {
 });
 
 app.post("/api/auth/switch", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   const { userId } = await c.req.json<{ userId?: string }>();
   if (!userId || typeof userId !== "string") {
     return err("VALIDATION", "전환할 계정 ID가 필요합니다.");
@@ -425,6 +453,9 @@ app.post("/api/auth/switch", async (c) => {
 });
 
 app.put("/api/auth/startup-note", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   const session = await getSession(c);
   if (!session) return unauthorized();
 
@@ -451,6 +482,17 @@ app.put("/api/auth/startup-note", async (c) => {
 });
 
 app.get("/api/auth/me", async (c) => {
+  if (extractBearerToken(c.req.header("authorization")).present) {
+    const authResult = await requireAuth(c, "read");
+    if (!authResult.ok) return authResult.response;
+    return ok({
+      userId: authResult.auth.userId,
+      username: authResult.auth.username,
+      authType: "api_token",
+      scopes: authResult.auth.scopes,
+    });
+  }
+
   const ctx = await getSessionContext(c);
   if (!ctx) return unauthorized();
 
@@ -464,6 +506,9 @@ app.get("/api/auth/me", async (c) => {
 });
 
 app.post("/api/auth/change-password", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   const ctx = await getSessionContext(c);
   if (!ctx) return unauthorized();
   const session = ctx.activeSession;
@@ -529,6 +574,9 @@ app.post("/api/auth/change-password", async (c) => {
 });
 
 app.get("/api/admin/users", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   const session = await getSession(c);
   if (!session) return unauthorized();
   if (!isAdminUsername(c.env, session.username)) return forbidden();
@@ -553,6 +601,9 @@ app.get("/api/admin/users", async (c) => {
 });
 
 app.post("/api/admin/users/:userId/password-reset", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   const session = await getSession(c);
   if (!session) return unauthorized();
   if (!isAdminUsername(c.env, session.username)) return forbidden();
@@ -606,6 +657,9 @@ app.post("/api/admin/users/:userId/password-reset", async (c) => {
 });
 
 app.get("/api/admin/audit/password-resets", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
   const session = await getSession(c);
   if (!session) return unauthorized();
   if (!isAdminUsername(c.env, session.username)) return forbidden();
@@ -628,24 +682,204 @@ app.get("/api/admin/audit/password-resets", async (c) => {
   return ok(results);
 });
 
+// ── API token management routes (cookie session only) ──────────────────────
+
+async function requireCookieSessionOnly(c: Context<{ Bindings: Env }>) {
+  if (extractBearerToken(c.req.header("authorization")).present) {
+    return {
+      ok: false as const,
+      response: err("FORBIDDEN", "API 토큰 관리는 브라우저 세션에서만 가능합니다.", 403),
+    };
+  }
+
+  const session = await getSession(c);
+  if (!session) {
+    return { ok: false as const, response: unauthorized() };
+  }
+
+  return { ok: true as const, session };
+}
+
+type ApiTokenListRow = {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+};
+
+app.get("/api/tokens", async (c) => {
+  const authResult = await requireCookieSessionOnly(c);
+  if (!authResult.ok) return authResult.response;
+  const { session } = authResult;
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, name, token_prefix, scopes, last_used_at, expires_at, created_at
+     FROM api_tokens
+     WHERE user_id = ? AND revoked_at IS NULL
+     ORDER BY created_at DESC`
+  )
+    .bind(session.userId)
+    .all<ApiTokenListRow>();
+
+  return ok(
+    results.map((row) => ({
+      id: row.id,
+      name: row.name,
+      token_prefix: row.token_prefix,
+      scopes: parseTokenScopes(row.scopes),
+      last_used_at: row.last_used_at,
+      expires_at: row.expires_at,
+      created_at: row.created_at,
+    }))
+  );
+});
+
+app.post("/api/tokens", async (c) => {
+  const authResult = await requireCookieSessionOnly(c);
+  if (!authResult.ok) return authResult.response;
+  const { session } = authResult;
+
+  const body = await c.req.json<{
+    name?: unknown;
+    scopes?: unknown;
+    expires_in_days?: unknown;
+  }>();
+
+  if (typeof body.name !== "string") {
+    return err("VALIDATION", "name은 문자열이어야 합니다.");
+  }
+
+  const normalizedName = body.name.trim();
+  if (normalizedName.length < 1 || normalizedName.length > API_TOKEN_NAME_MAX_LENGTH) {
+    return err(
+      "VALIDATION",
+      `토큰 이름은 1~${API_TOKEN_NAME_MAX_LENGTH}자여야 합니다.`
+    );
+  }
+
+  const scopes = normalizeRequestedScopes(body.scopes);
+  if (!scopes) {
+    return err("VALIDATION", "scopes는 read, write 중 하나 이상의 배열이어야 합니다.");
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  let expiresAt: string | null = null;
+
+  if (body.expires_in_days !== undefined && body.expires_in_days !== null) {
+    if (
+      typeof body.expires_in_days !== "number" ||
+      !Number.isInteger(body.expires_in_days) ||
+      body.expires_in_days < 1 ||
+      body.expires_in_days > 365
+    ) {
+      return err("VALIDATION", "expires_in_days는 1~365 사이의 정수여야 합니다.");
+    }
+    expiresAt = new Date(now.getTime() + body.expires_in_days * 86_400_000).toISOString();
+  }
+
+  const count = await c.env.DB.prepare(
+    "SELECT COUNT(*) as cnt FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL"
+  )
+    .bind(session.userId)
+    .first<{ cnt: number }>();
+
+  if ((count?.cnt ?? 0) >= API_TOKEN_MAX_COUNT) {
+    return err(
+      "LIMIT",
+      `API 토큰은 최대 ${API_TOKEN_MAX_COUNT}개까지 발급할 수 있습니다.`,
+      422
+    );
+  }
+
+  const id = crypto.randomUUID();
+  const { rawToken, tokenPrefix } = generateApiToken();
+  const tokenHash = await hashApiToken(rawToken);
+  const scopesValue = scopes.join(",");
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, scopes, last_used_at, expires_at, revoked_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?)`
+    ).bind(
+      id,
+      session.userId,
+      normalizedName,
+      tokenPrefix,
+      tokenHash,
+      scopesValue,
+      expiresAt,
+      nowIso
+    ),
+    c.env.DB.prepare(
+      "INSERT INTO audit_logs (id, event_type, username, created_at) VALUES (?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), "api_token_created", session.username, nowIso),
+  ]);
+
+  return created({
+    id,
+    name: normalizedName,
+    token: rawToken,
+    token_prefix: tokenPrefix,
+    scopes,
+    last_used_at: null,
+    expires_at: expiresAt,
+    created_at: nowIso,
+  });
+});
+
+app.delete("/api/tokens/:id", async (c) => {
+  const authResult = await requireCookieSessionOnly(c);
+  if (!authResult.ok) return authResult.response;
+  const { session } = authResult;
+
+  const tokenId = c.req.param("id");
+  if (!tokenId) return notFound();
+
+  const existing = await c.env.DB.prepare(
+    "SELECT id FROM api_tokens WHERE id = ? AND user_id = ? AND revoked_at IS NULL"
+  )
+    .bind(tokenId, session.userId)
+    .first<{ id: string }>();
+
+  if (!existing) return notFound();
+
+  const nowIso = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?"
+    ).bind(nowIso, tokenId, session.userId),
+    c.env.DB.prepare(
+      "INSERT INTO audit_logs (id, event_type, username, created_at) VALUES (?, ?, ?, ?)"
+    ).bind(crypto.randomUUID(), "api_token_revoked", session.username, nowIso),
+  ]);
+
+  return noContent();
+});
+
 // ── Groups routes ──────────────────────────────────────────────────────────
 
 app.get("/api/groups", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "read");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const { results } = await c.env.DB.prepare(
     "SELECT id, name, position FROM groups WHERE user_id = ? ORDER BY position ASC"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .all<{ id: string; name: string; position: number }>();
 
   return ok(results);
 });
 
 app.post("/api/groups", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const { name } = await c.req.json<{ name: string }>();
   if (typeof name !== "string") return err("VALIDATION", "name은 문자열이어야 합니다.");
@@ -656,12 +890,12 @@ app.post("/api/groups", async (c) => {
   const count = await c.env.DB.prepare(
     "SELECT COUNT(*) as cnt FROM groups WHERE user_id = ?"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .first<{ cnt: number }>();
   if ((count?.cnt ?? 0) >= GROUP_MAX_COUNT)
     return err("LIMIT", `그룹은 최대 ${GROUP_MAX_COUNT}개까지 생성할 수 있습니다.`, 422);
 
-  const duplicated = await hasDuplicateGroupName(c.env.DB, session.userId, normalizedName);
+  const duplicated = await hasDuplicateGroupName(c.env.DB, auth.userId, normalizedName);
   if (duplicated) return err("CONFLICT", "이미 존재하는 그룹명입니다.", 409);
 
   const id = crypto.randomUUID();
@@ -669,22 +903,23 @@ app.post("/api/groups", async (c) => {
   const maxPos = await c.env.DB.prepare(
     "SELECT COALESCE(MAX(position), -1) as pos FROM groups WHERE user_id = ?"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .first<{ pos: number }>();
   const position = (maxPos?.pos ?? -1) + 1;
 
   await c.env.DB.prepare(
     "INSERT INTO groups (id, user_id, name, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
   )
-    .bind(id, session.userId, normalizedName, position, now, now)
+    .bind(id, auth.userId, normalizedName, position, now, now)
     .run();
 
   return created({ id, name: normalizedName, position });
 });
 
 app.post("/api/groups/reorder", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const body = await c.req.json<{ orderedGroupIds?: unknown }>();
   const orderedGroupIds = body.orderedGroupIds;
@@ -703,7 +938,7 @@ app.post("/api/groups/reorder", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT id FROM groups WHERE user_id = ? ORDER BY position ASC"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .all<{ id: string }>();
 
   const existingGroupIds = results.map((group) => group.id);
@@ -721,7 +956,7 @@ app.post("/api/groups/reorder", async (c) => {
     orderedGroupIds.map((groupId, index) => (
       c.env.DB.prepare(
         "UPDATE groups SET position = ?, updated_at = ? WHERE id = ? AND user_id = ?"
-      ).bind(index, now, groupId, session.userId)
+      ).bind(index, now, groupId, auth.userId)
     ))
   );
 
@@ -729,13 +964,14 @@ app.post("/api/groups/reorder", async (c) => {
 });
 
 app.put("/api/groups/:id", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const groupId = c.req.param("id");
   if (!groupId) return notFound();
 
-  const group = await findOwnedGroup(c.env.DB, session.userId, groupId);
+  const group = await findOwnedGroup(c.env.DB, auth.userId, groupId);
   if (!group) return notFound();
   if (group.name === DEFAULT_GROUP_NAME) {
     return err("FORBIDDEN", "기본 그룹(미분류)은 이름을 변경할 수 없습니다.", 403);
@@ -749,7 +985,7 @@ app.put("/api/groups/:id", async (c) => {
 
   const duplicated = await hasDuplicateGroupName(
     c.env.DB,
-    session.userId,
+    auth.userId,
     normalizedName,
     groupId
   );
@@ -759,37 +995,38 @@ app.put("/api/groups/:id", async (c) => {
   await c.env.DB.prepare(
     "UPDATE groups SET name = ?, updated_at = ? WHERE id = ? AND user_id = ?"
   )
-    .bind(normalizedName, now, groupId, session.userId)
+    .bind(normalizedName, now, groupId, auth.userId)
     .run();
 
   return ok({ id: groupId, name: normalizedName, position: group.position });
 });
 
 app.delete("/api/groups/:id", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const groupId = c.req.param("id");
   if (!groupId) return notFound();
 
-  const group = await findOwnedGroup(c.env.DB, session.userId, groupId);
+  const group = await findOwnedGroup(c.env.DB, auth.userId, groupId);
 
   if (!group) return notFound();
   if (group.name === DEFAULT_GROUP_NAME)
     return err("FORBIDDEN", "기본 그룹(미분류)은 삭제할 수 없습니다.", 403);
 
-  const defaultGroupId = await getDefaultGroupId(c.env.DB, session.userId);
+  const defaultGroupId = await getDefaultGroupId(c.env.DB, auth.userId);
 
   if (defaultGroupId) {
     await c.env.DB.prepare(
       "UPDATE pages SET group_id = ? WHERE group_id = ? AND user_id = ? AND deleted_at IS NULL"
     )
-      .bind(defaultGroupId, groupId, session.userId)
+      .bind(defaultGroupId, groupId, auth.userId)
       .run();
   }
 
   await c.env.DB.prepare("DELETE FROM groups WHERE id = ? AND user_id = ?")
-    .bind(groupId, session.userId)
+    .bind(groupId, auth.userId)
     .run();
 
   return noContent();
@@ -855,13 +1092,14 @@ async function resolveNoteGroupId(
 }
 
 app.get("/api/notes", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "read");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const groupId = c.req.query("group_id");
   const trashed = c.req.query("trashed");
+  const searchQuery = c.req.query("q")?.trim() ?? "";
   const trashedOnly = trashed === "only";
-  let query: D1PreparedStatement;
 
   if (trashed !== undefined && trashed !== "only") {
     return err("VALIDATION", "trashed는 only만 지원합니다.");
@@ -871,30 +1109,43 @@ app.get("/api/notes", async (c) => {
     return err("VALIDATION", "휴지통 목록에는 group_id를 함께 사용할 수 없습니다.");
   }
 
-  if (trashedOnly) {
-    query = c.env.DB.prepare(
-      "SELECT id, title, content, group_id, sort_order, updated_at, deleted_at FROM pages WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, sort_order ASC"
-    ).bind(session.userId);
-  } else if (groupId) {
-    const ownedGroupId = await resolveOwnedGroupId(c.env.DB, session.userId, groupId);
-    if (ownedGroupId === false) return forbidden();
+  const conditions: string[] = ["user_id = ?"];
+  const bindings: (string | number)[] = [auth.userId];
+  let orderBy = "ORDER BY sort_order ASC";
 
-    query = c.env.DB.prepare(
-      "SELECT id, title, content, group_id, sort_order, updated_at, deleted_at FROM pages WHERE user_id = ? AND group_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC"
-    ).bind(session.userId, groupId);
+  if (trashedOnly) {
+    conditions.push("deleted_at IS NOT NULL");
+    orderBy = "ORDER BY deleted_at DESC, sort_order ASC";
   } else {
-    query = c.env.DB.prepare(
-      "SELECT id, title, content, group_id, sort_order, updated_at, deleted_at FROM pages WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC"
-    ).bind(session.userId);
+    conditions.push("deleted_at IS NULL");
+    if (groupId) {
+      const ownedGroupId = await resolveOwnedGroupId(c.env.DB, auth.userId, groupId);
+      if (ownedGroupId === false) return forbidden();
+      conditions.push("group_id = ?");
+      bindings.push(groupId);
+    }
   }
+
+  if (searchQuery.length > 0) {
+    const pattern = `%${escapeLikeQuery(searchQuery)}%`;
+    conditions.push(
+      "(LOWER(title) LIKE LOWER(?) ESCAPE '\\' OR LOWER(content) LIKE LOWER(?) ESCAPE '\\')"
+    );
+    bindings.push(pattern, pattern);
+  }
+
+  const query = c.env.DB.prepare(
+    `SELECT id, title, content, group_id, sort_order, updated_at, deleted_at FROM pages WHERE ${conditions.join(" AND ")} ${orderBy}`
+  ).bind(...bindings);
 
   const { results } = await query.all();
   return ok(results);
 });
 
 app.post("/api/notes", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const body = await c.req.json<{
     title?: string;
@@ -920,7 +1171,7 @@ app.post("/api/notes", async (c) => {
 
   const resolvedGroupId = await resolveNoteGroupId(
     c.env.DB,
-    session.userId,
+    auth.userId,
     body.group_id ?? null
   );
   if (resolvedGroupId === false) return forbidden();
@@ -930,14 +1181,14 @@ app.post("/api/notes", async (c) => {
   const maxOrder = await c.env.DB.prepare(
     "SELECT COALESCE(MAX(sort_order), -1) as ord FROM pages WHERE user_id = ? AND deleted_at IS NULL"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .first<{ ord: number }>();
   const sort_order = (maxOrder?.ord ?? -1) + 1;
 
   await c.env.DB.prepare(
     "INSERT INTO pages (id, user_id, group_id, title, content, sort_order, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)"
   )
-    .bind(id, session.userId, resolvedGroupId, title, content, sort_order, now, now)
+    .bind(id, auth.userId, resolvedGroupId, title, content, sort_order, now, now)
     .run();
 
   return created({
@@ -952,8 +1203,9 @@ app.post("/api/notes", async (c) => {
 });
 
 app.post("/api/notes/reorder", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const body = await c.req.json<{ orderedNoteIds?: unknown; scope?: unknown }>();
   const orderedNoteIds = body.orderedNoteIds;
@@ -973,7 +1225,7 @@ app.post("/api/notes/reorder", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT id, group_id FROM pages WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .all<{ id: string; group_id: string | null }>();
 
   let nextOrderedNoteIds: string[];
@@ -1004,7 +1256,7 @@ app.post("/api/notes/reorder", async (c) => {
       return err("VALIDATION", "scope는 { type: \"group\", group_id: string } 형태여야 합니다.");
     }
 
-    const ownedGroupId = await resolveOwnedGroupId(c.env.DB, session.userId, scope.group_id);
+    const ownedGroupId = await resolveOwnedGroupId(c.env.DB, auth.userId, scope.group_id);
     if (ownedGroupId === false) return forbidden();
 
     const existingGroupNoteIds = results
@@ -1031,7 +1283,7 @@ app.post("/api/notes/reorder", async (c) => {
       nextOrderedNoteIds.map((noteId, index) =>
         c.env.DB.prepare(
           "UPDATE pages SET sort_order = ? WHERE id = ? AND user_id = ?"
-        ).bind(index, noteId, session.userId)
+        ).bind(index, noteId, auth.userId)
       )
     );
   }
@@ -1040,24 +1292,26 @@ app.post("/api/notes/reorder", async (c) => {
 });
 
 app.get("/api/notes/:id", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "read");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
 
   if (!note) return notFound();
   return ok(note);
 });
 
 const updateNoteHandler = async (c: Context<{ Bindings: Env }>) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at !== null) {
     return err("CONFLICT", "휴지통 노트는 수정할 수 없습니다.", 409);
@@ -1113,7 +1367,7 @@ const updateNoteHandler = async (c: Context<{ Bindings: Env }>) => {
     values.push(content);
   }
   if (body.group_id !== undefined) {
-    const resolvedGroupId = await resolveNoteGroupId(c.env.DB, session.userId, body.group_id);
+    const resolvedGroupId = await resolveNoteGroupId(c.env.DB, auth.userId, body.group_id);
     if (resolvedGroupId === false) return forbidden();
     values.push(resolvedGroupId);
     fields.push("group_id = ?");
@@ -1125,7 +1379,7 @@ const updateNoteHandler = async (c: Context<{ Bindings: Env }>) => {
   fields.push("updated_at = ?");
   values.push(now);
   values.push(noteId);
-  values.push(session.userId);
+  values.push(auth.userId);
 
   await c.env.DB.prepare(
     `UPDATE pages SET ${fields.join(", ")} WHERE id = ? AND user_id = ?`
@@ -1136,7 +1390,7 @@ const updateNoteHandler = async (c: Context<{ Bindings: Env }>) => {
   const updated = await c.env.DB.prepare(
     "SELECT id, title, content, group_id, sort_order, updated_at, deleted_at FROM pages WHERE id = ? AND user_id = ?"
   )
-    .bind(noteId, session.userId)
+    .bind(noteId, auth.userId)
     .first();
 
   return ok(updated);
@@ -1146,13 +1400,14 @@ app.patch("/api/notes/:id", updateNoteHandler);
 app.put("/api/notes/:id", updateNoteHandler);
 
 app.patch("/api/notes/:id/group", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
 
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at !== null) {
     return err("CONFLICT", "휴지통 노트는 그룹을 바꿀 수 없습니다.", 409);
@@ -1164,32 +1419,33 @@ app.patch("/api/notes/:id/group", async (c) => {
     return err("VALIDATION", "group_id는 문자열이어야 합니다.");
   }
 
-  const resolvedGroupId = await resolveNoteGroupId(c.env.DB, session.userId, group_id);
+  const resolvedGroupId = await resolveNoteGroupId(c.env.DB, auth.userId, group_id);
   if (resolvedGroupId === false) return forbidden();
 
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     "UPDATE pages SET group_id = ?, updated_at = ? WHERE id = ? AND user_id = ?"
   )
-    .bind(resolvedGroupId, now, noteId, session.userId)
+    .bind(resolvedGroupId, now, noteId, auth.userId)
     .run();
 
   const updated = await c.env.DB.prepare(
     "SELECT id, title, content, group_id, sort_order, updated_at, deleted_at FROM pages WHERE id = ? AND user_id = ?"
   )
-    .bind(noteId, session.userId)
+    .bind(noteId, auth.userId)
     .first();
 
   return ok(updated);
 });
 
 app.delete("/api/notes/:id", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at !== null) {
     return noContent();
@@ -1198,9 +1454,9 @@ app.delete("/api/notes/:id", async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE pages SET deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?")
-      .bind(now, now, noteId, session.userId),
+      .bind(now, now, noteId, auth.userId),
     c.env.DB.prepare("UPDATE users SET startup_note_id = NULL WHERE id = ? AND startup_note_id = ?")
-      .bind(session.userId, noteId),
+      .bind(auth.userId, noteId),
   ]);
   await deactivateShareToken(c.env.DB, noteId);
 
@@ -1208,12 +1464,13 @@ app.delete("/api/notes/:id", async (c) => {
 });
 
 app.post("/api/notes/:id/restore", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at === null) {
     return err("CONFLICT", "휴지통에 있는 노트만 복원할 수 있습니다.", 409);
@@ -1221,18 +1478,18 @@ app.post("/api/notes/:id/restore", async (c) => {
 
   let restoredGroupId = note.group_id;
   if (restoredGroupId !== null) {
-    const ownedGroupId = await resolveOwnedGroupId(c.env.DB, session.userId, restoredGroupId);
+    const ownedGroupId = await resolveOwnedGroupId(c.env.DB, auth.userId, restoredGroupId);
     restoredGroupId = ownedGroupId === false
-      ? await getDefaultGroupId(c.env.DB, session.userId)
+      ? await getDefaultGroupId(c.env.DB, auth.userId)
       : ownedGroupId;
   } else {
-    restoredGroupId = await getDefaultGroupId(c.env.DB, session.userId);
+    restoredGroupId = await getDefaultGroupId(c.env.DB, auth.userId);
   }
 
   const maxOrder = await c.env.DB.prepare(
     "SELECT COALESCE(MAX(sort_order), -1) as ord FROM pages WHERE user_id = ? AND deleted_at IS NULL"
   )
-    .bind(session.userId)
+    .bind(auth.userId)
     .first<{ ord: number }>();
   const sortOrder = (maxOrder?.ord ?? -1) + 1;
   const now = new Date().toISOString();
@@ -1240,20 +1497,21 @@ app.post("/api/notes/:id/restore", async (c) => {
   await c.env.DB.prepare(
     "UPDATE pages SET group_id = ?, sort_order = ?, deleted_at = NULL, updated_at = ? WHERE id = ? AND user_id = ?"
   )
-    .bind(restoredGroupId, sortOrder, now, noteId, session.userId)
+    .bind(restoredGroupId, sortOrder, now, noteId, auth.userId)
     .run();
 
-  const restored = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const restored = await findOwnedNote(c.env.DB, auth.userId, noteId);
   return ok(restored);
 });
 
 app.delete("/api/notes/:id/permanent", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at === null) {
     return err("CONFLICT", "휴지통에 있는 노트만 영구 삭제할 수 있습니다.", 409);
@@ -1261,9 +1519,9 @@ app.delete("/api/notes/:id/permanent", async (c) => {
 
   await c.env.DB.batch([
     c.env.DB.prepare("UPDATE users SET startup_note_id = NULL WHERE id = ? AND startup_note_id = ?")
-      .bind(session.userId, noteId),
+      .bind(auth.userId, noteId),
     c.env.DB.prepare("DELETE FROM pages WHERE id = ? AND user_id = ?")
-      .bind(noteId, session.userId),
+      .bind(noteId, auth.userId),
   ]);
 
   return noContent();
@@ -1273,13 +1531,14 @@ app.delete("/api/notes/:id/permanent", async (c) => {
 
 // 공유 활성화/갱신
 app.post("/api/notes/:id/share", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
   // 노트 소유권 확인
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at !== null) {
     return err("CONFLICT", "휴지통 노트는 공유할 수 없습니다.", 409);
@@ -1309,12 +1568,13 @@ app.post("/api/notes/:id/share", async (c) => {
 
 // 공유 비활성화
 app.delete("/api/notes/:id/share", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "write");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
 
   await deactivateShareToken(c.env.DB, noteId);
@@ -1323,12 +1583,13 @@ app.delete("/api/notes/:id/share", async (c) => {
 
 // 공유 상태 조회
 app.get("/api/notes/:id/share", async (c) => {
-  const session = await getSession(c);
-  if (!session) return unauthorized();
+  const authResult = await requireAuth(c, "read");
+  if (!authResult.ok) return authResult.response;
+  const { auth } = authResult;
   const noteId = c.req.param("id");
   if (!noteId) return notFound();
 
-  const note = await findOwnedNote(c.env.DB, session.userId, noteId);
+  const note = await findOwnedNote(c.env.DB, auth.userId, noteId);
   if (!note) return notFound();
   if (note.deleted_at !== null) {
     return ok({
@@ -1381,6 +1642,52 @@ app.get("/api/shared/:shareToken", async (c) => {
   return ok({
     ...note,
     shared: true,
+  });
+});
+
+// ── Public LLM & API documentation routes ──────────────────────────────────
+
+function resolveRequestOrigin(url: string): string {
+  return new URL(url).origin;
+}
+
+const PUBLIC_DOCS_CACHE_CONTROL = "public, max-age=300";
+
+app.get("/api/openapi.json", (c) => {
+  const spec = buildOpenApiSpec(resolveRequestOrigin(c.req.url));
+  return new Response(JSON.stringify(spec, null, 2), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": PUBLIC_DOCS_CACHE_CONTROL,
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+});
+
+app.get("/api/docs.md", (c) => {
+  const markdown = buildMarkdownApiDocs(resolveRequestOrigin(c.req.url));
+  return new Response(markdown, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": PUBLIC_DOCS_CACHE_CONTROL,
+      "Access-Control-Allow-Origin": "*",
+      Link: "</api/openapi.json>; rel=\"describedby\"",
+    },
+  });
+});
+
+app.get("/llms.txt", (c) => {
+  const llmsTxt = buildLlmsTxt(resolveRequestOrigin(c.req.url));
+  return new Response(llmsTxt, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": PUBLIC_DOCS_CACHE_CONTROL,
+      "Access-Control-Allow-Origin": "*",
+      Link: "</api/docs.md>; rel=\"describedby\", </api/openapi.json>; rel=\"alternate\"",
+    },
   });
 });
 

@@ -51,3 +51,23 @@ export type SessionContext = {
   accounts: AccountSummary[];
 };
 
+export type ApiTokenScope = "read" | "write";
+
+export type AuthenticatedUser = {
+  userId: string;
+  username: string;
+  authType: "session" | "api_token";
+  tokenId?: string;
+  scopes: ApiTokenScope[];
+};
+
+export type ApiTokenRecord = {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: ApiTokenScope[];
+  last_used_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+};
+

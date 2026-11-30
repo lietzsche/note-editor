@@ -1,3 +1,6 @@
+@import "./styles/api-token-panel.css";
+@import "./styles/api-docs.css";
+
 *,
 *::before,
 *::after {

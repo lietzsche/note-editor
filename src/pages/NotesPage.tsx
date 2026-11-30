@@ -13,6 +13,7 @@ import {
 import { AccountSecurityPanel } from "../components/AccountSecurityPanel";
 import { AddAccountModal } from "../components/AccountSwitcher";
 import { AdminConsolePanel } from "../components/AdminConsolePanel";
+import { ApiTokenPanel } from "../components/ApiTokenPanel";
 import { NotesPageLayout } from "../components/NotesPageLayout";
 import { ToastViewport } from "../components/ToastViewport";
 import { showToast, toastStore } from "../lib/toastStore";
@@ -255,6 +256,7 @@ export default function NotesPage({
   const [adminCapability, setAdminCapability] = useState<"checking" | "available" | "unavailable">("checking");
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(false);
   const [isAccountSecurityOpen, setIsAccountSecurityOpen] = useState(false);
+  const [isApiTokenPanelOpen, setIsApiTokenPanelOpen] = useState(false);
   const [accountSecurityBusy, setAccountSecurityBusy] = useState(false);
   const [accountSecurityError, setAccountSecurityError] = useState<string | null>(null);
   const [accountSecuritySuccess, setAccountSecuritySuccess] = useState<string | null>(null);
@@ -452,6 +454,7 @@ export default function NotesPage({
     cancelAutoFocusTimer();
     setFocusMode("off");
   });
+  useBackHandler(isApiTokenPanelOpen, () => setIsApiTokenPanelOpen(false));
 
   useEffect(() => {
     let cancelled = false;
@@ -1176,6 +1179,7 @@ export default function NotesPage({
         passwordChangeRequired={passwordChangeRequired}
         onLogout={handleLogout}
         onOpenGuide={handleOpenGuide}
+        onOpenApiTokens={() => setIsApiTokenPanelOpen(true)}
         onOpenAccountSecurity={openAccountSecurity}
         onOpenAdminConsole={openAdminConsole}
         onSelectGroup={selectGroup}
@@ -1325,6 +1329,14 @@ export default function NotesPage({
         }}
         onSubmit={(payload) => {
           void handleChangePassword(payload);
+        }}
+      />
+      <ApiTokenPanel
+        isOpen={isApiTokenPanelOpen}
+        onClose={() => setIsApiTokenPanelOpen(false)}
+        onOpenApiDocs={() => {
+          setIsApiTokenPanelOpen(false);
+          navigate("/api-docs");
         }}
       />
       <AdminConsolePanel

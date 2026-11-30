@@ -6,6 +6,7 @@ const LoginPage = lazy(() => import("./pages/LoginPage"));
 const NotesPage = lazy(() => import("./pages/NotesPage"));
 const SharedNotePage = lazy(() => import("./pages/SharedNotePage"));
 const GuidePage = lazy(() => import("./pages/GuidePage"));
+const ApiDocsPage = lazy(() => import("./pages/ApiDocsPage"));
 
 type AuthState = "loading" | "authenticated" | "unauthenticated";
 
@@ -81,6 +82,15 @@ export default function App() {
           path="/guide"
           element={
             <GuidePage
+              isAuthenticated={auth === "authenticated"}
+              username={currentUser?.username ?? null}
+            />
+          }
+        />
+        <Route
+          path="/api-docs"
+          element={
+            <ApiDocsPage
               isAuthenticated={auth === "authenticated"}
               username={currentUser?.username ?? null}
             />

@@ -129,10 +129,11 @@ export const api = {
   },
 
   notes: {
-    list: (options?: { groupId?: string; trashed?: "only" }) => {
+    list: (options?: { groupId?: string; trashed?: "only"; q?: string }) => {
       const params = new URLSearchParams();
       if (options?.groupId) params.set("group_id", options.groupId);
       if (options?.trashed) params.set("trashed", options.trashed);
+      if (options?.q?.trim()) params.set("q", options.q.trim());
       const qs = params.toString();
       return request<Note[]>(`/api/notes${qs ? `?${qs}` : ""}`);
     },
@@ -199,10 +200,40 @@ export const api = {
         }>(`/api/notes/${id}/share`),
     },
   },
+  tokens: {
+    list: () => request<ApiTokenSummary[]>("/api/tokens"),
+    create: (payload: {
+      name: string;
+      scopes?: ApiTokenScope[];
+      expires_in_days?: number | null;
+    }) =>
+      request<CreatedApiToken>("/api/tokens", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    revoke: (id: string) =>
+      request<void>(`/api/tokens/${id}`, { method: "DELETE" }),
+  },
   shared: {
     get: (shareToken: string) =>
       request<SharedNote>(`/api/shared/${shareToken}`),
   },
+};
+
+export type ApiTokenScope = "read" | "write";
+
+export type ApiTokenSummary = {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: ApiTokenScope[];
+  last_used_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+};
+
+export type CreatedApiToken = ApiTokenSummary & {
+  token: string;
 };
 
 export type Note = {

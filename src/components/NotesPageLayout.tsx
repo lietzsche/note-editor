@@ -93,6 +93,7 @@ type Props = {
   passwordChangeRequired?: boolean;
   onLogout: () => void;
   onOpenGuide?: () => void;
+  onOpenApiTokens?: () => void;
   onOpenAccountSecurity: () => void;
   onOpenAdminConsole?: () => void;
   onSelectGroup: (groupId: string | null) => void;
@@ -203,6 +204,7 @@ export function NotesPageLayout({
   passwordChangeRequired = false,
   onLogout,
   onOpenGuide,
+  onOpenApiTokens,
   onOpenAccountSecurity,
   onOpenAdminConsole,
   onSelectGroup,
@@ -492,6 +494,17 @@ export function NotesPageLayout({
             title="사용 가이드"
           >
             {isMobile ? <GuideIcon /> : "가이드"}
+          </button>
+        )}
+        {onOpenApiTokens && (
+          <button
+            type="button"
+            style={isMobile ? styles.mobileHeaderIconButton : styles.footerActionBtn}
+            onClick={onOpenApiTokens}
+            aria-label="API 토큰 관리"
+            title="API 토큰 관리"
+          >
+            {isMobile ? <ApiKeyIcon /> : "API"}
           </button>
         )}
         <button
@@ -1620,6 +1633,27 @@ function SecurityIcon({ alert }: { alert: boolean }) {
       ) : (
         <path d="M9 12l2 2 4-4" />
       )}
+    </svg>
+  );
+}
+
+function ApiKeyIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m21 2-9.6 9.6" />
+      <path d="m15.5 7.5 3 3L22 7l-3-3" />
     </svg>
   );
 }
