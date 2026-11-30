@@ -740,4 +740,48 @@ describe("보안 경계 및 권한 격리", () => {
     const { data: aliceNotes } = (await listRes.json()) as { data: Array<{ id: string }> };
     expect(aliceNotes).toHaveLength(0);
   });
+
+  it("외부 브라우저 도구용 CORS: Bearer 호환 엔드포인트는 OPTIONS preflight(204)와 CORS 헤더를 반환하고 쿠키 전용 엔드포인트는 제외한다", async () => {
+    const alice = await signupUser("alice");
+    const tokenRes = await createToken(alice.cookie, { name: "CORS Token" });
+    const { data: tokenData } = (await tokenRes.json()) as { data: { token: string } };
+
+    // OPTIONS preflight on /api/notes
+    const preflightRes = await SELF.fetch(`${BASE}/api/notes`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://external-tool.example.com",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "Authorization, Content-Type",
+      },
+    });
+    expect(preflightRes.status).toBe(204);
+    expect(preflightRes.headers.get("access-control-allow-origin")).toBe("*");
+    expect(preflightRes.headers.get("access-control-allow-headers")).toContain("Authorization");
+    expect(preflightRes.headers.get("access-control-allow-headers")).toContain("Content-Type");
+    expect(preflightRes.headers.get("access-control-allow-methods")).toContain("PATCH");
+
+    // GET /api/notes, /api/groups, /api/auth/me with Bearer token include CORS header
+    for (const path of ["/api/notes", "/api/groups", "/api/auth/me"]) {
+      const res = await SELF.fetch(`${BASE}${path}`, {
+        headers: {
+          ...bearerHeaders(tokenData.token),
+          Origin: "https://external-tool.example.com",
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("access-control-allow-origin")).toBe("*");
+      expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+    }
+
+    // 쿠키 전용 /api/tokens에는 CORS 헤더를 열지 않는다
+    const tokensRes = await SELF.fetch(`${BASE}/api/tokens`, {
+      headers: {
+        Cookie: alice.cookie,
+        Origin: "https://external-tool.example.com",
+      },
+    });
+    expect(tokensRes.status).toBe(200);
+    expect(tokensRes.headers.get("access-control-allow-origin")).toBeNull();
+  });
 });

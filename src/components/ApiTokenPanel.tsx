@@ -19,13 +19,14 @@ type Props = {
   initialCreatedToken?: CreatedApiToken | null;
 };
 
-export function buildLlmIntegrationPrompt(origin: string): string {
+export function buildLlmIntegrationPrompt(origin: string, token?: string): string {
   const baseUrl = origin.replace(/\/+$/, "");
+  const authValue = token?.trim() ? token.trim() : "<여기에_토큰_입력>";
   return [
     `다음 Note Editor API 문서를 먼저 읽고 내 노트를 조회·검색·작성·수정해줘.`,
     `- API 문서 (Markdown): ${baseUrl}/api/docs.md`,
     `- OpenAPI 스펙 (JSON): ${baseUrl}/api/openapi.json`,
-    `- 인증 헤더: Authorization: Bearer <여기에_토큰_입력>`,
+    `- 인증 헤더: Authorization: Bearer ${authValue}`,
     ``,
     `요청 전에 문서의 엔드포인트, 스코프, 낙관적 동시성(updated_at) 규칙을 확인하고 안전하게 호출해줘.`,
   ].join("\n");
@@ -72,6 +73,7 @@ export function ApiTokenPanel({
 
   const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(initialCreatedToken);
   const [tokenCopyFeedback, setTokenCopyFeedback] = useState<CopyFeedback>("idle");
+  const [tokenPromptCopyFeedback, setTokenPromptCopyFeedback] = useState<CopyFeedback>("idle");
   const [promptCopyFeedback, setPromptCopyFeedback] = useState<CopyFeedback>("idle");
 
   const [confirmingRevokeId, setConfirmingRevokeId] = useState<string | null>(null);
@@ -107,6 +109,7 @@ export function ApiTokenPanel({
       setActionError(null);
       setConfirmingRevokeId(null);
       setTokenCopyFeedback("idle");
+      setTokenPromptCopyFeedback("idle");
       setPromptCopyFeedback("idle");
       setName("");
       setScopePreset("read_write");
@@ -124,6 +127,12 @@ export function ApiTokenPanel({
     const timer = setTimeout(() => setTokenCopyFeedback("idle"), 2000);
     return () => clearTimeout(timer);
   }, [tokenCopyFeedback]);
+
+  useEffect(() => {
+    if (tokenPromptCopyFeedback === "idle") return undefined;
+    const timer = setTimeout(() => setTokenPromptCopyFeedback("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [tokenPromptCopyFeedback]);
 
   useEffect(() => {
     if (promptCopyFeedback === "idle") return undefined;
@@ -151,6 +160,7 @@ export function ApiTokenPanel({
       });
       setCreatedToken(created);
       setTokenCopyFeedback("idle");
+      setTokenPromptCopyFeedback("idle");
       setPromptCopyFeedback("idle");
       setName("");
       setScopePreset("read_write");
@@ -186,6 +196,20 @@ export function ApiTokenPanel({
       setTokenCopyFeedback("copied");
     } catch {
       setTokenCopyFeedback("error");
+    }
+  }
+
+  async function handleCopyLlmPromptWithToken() {
+    if (!createdToken || typeof navigator === "undefined" || !navigator.clipboard) {
+      setTokenPromptCopyFeedback("error");
+      return;
+    }
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    try {
+      await navigator.clipboard.writeText(buildLlmIntegrationPrompt(origin, createdToken.token));
+      setTokenPromptCopyFeedback("copied");
+    } catch {
+      setTokenPromptCopyFeedback("error");
     }
   }
 
@@ -303,6 +327,19 @@ export function ApiTokenPanel({
                     : tokenCopyFeedback === "error"
                       ? "복사 실패"
                       : "토큰 복사"}
+                </button>
+                <button
+                  type="button"
+                  className="api-token-panel__action api-token-panel__action--secondary"
+                  onClick={() => {
+                    void handleCopyLlmPromptWithToken();
+                  }}
+                >
+                  {tokenPromptCopyFeedback === "copied"
+                    ? "토큰 포함 프롬프트 복사됨"
+                    : tokenPromptCopyFeedback === "error"
+                      ? "복사 실패"
+                      : "토큰 포함 프롬프트 복사"}
                 </button>
                 <button
                   type="button"

@@ -64,6 +64,52 @@ app.onError((error) => {
   return err("INTERNAL", "서버 오류가 발생했습니다.", 500);
 });
 
+const EXTERNAL_API_CORS_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
+const EXTERNAL_API_CORS_HEADERS = "Authorization, Content-Type";
+
+function isExternalApiCorsPath(pathname: string): boolean {
+  return (
+    pathname === "/api/notes" ||
+    pathname.startsWith("/api/notes/") ||
+    pathname === "/api/groups" ||
+    pathname.startsWith("/api/groups/") ||
+    pathname === "/api/auth/me" ||
+    pathname.startsWith("/api/shared/")
+  );
+}
+
+app.use("/api/*", async (c, next) => {
+  const pathname = new URL(c.req.url).pathname;
+  if (!isExternalApiCorsPath(pathname)) {
+    await next();
+    return;
+  }
+
+  if (c.req.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": EXTERNAL_API_CORS_METHODS,
+        "Access-Control-Allow-Headers": EXTERNAL_API_CORS_HEADERS,
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
+
+  await next();
+
+  const headers = new Headers(c.res.headers);
+  headers.set("Access-Control-Allow-Origin", "*");
+  headers.set("Access-Control-Allow-Methods", EXTERNAL_API_CORS_METHODS);
+  headers.set("Access-Control-Allow-Headers", EXTERNAL_API_CORS_HEADERS);
+  c.res = new Response(c.res.body, {
+    status: c.res.status,
+    statusText: c.res.statusText,
+    headers,
+  });
+});
+
 function validateGroupName(name: string) {
   const normalizedName = name.trim();
 

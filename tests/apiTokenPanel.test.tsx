@@ -119,6 +119,7 @@ describe("ApiTokenPanel", () => {
       "ne_11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
     );
     expect(html).toContain("토큰 복사");
+    expect(html).toContain("토큰 포함 프롬프트 복사");
     expect(html).toContain("LLM 프롬프트 복사");
   });
 });
@@ -130,6 +131,16 @@ describe("buildLlmIntegrationPrompt", () => {
     expect(prompt).toContain("https://notes.example.com/api/docs.md");
     expect(prompt).toContain("https://notes.example.com/api/openapi.json");
     expect(prompt).toContain("Authorization: Bearer <여기에_토큰_입력>");
+  });
+
+  it("embeds the raw token when provided", () => {
+    const prompt = buildLlmIntegrationPrompt(
+      "https://notes.example.com/",
+      "ne_testtoken123"
+    );
+
+    expect(prompt).toContain("Authorization: Bearer ne_testtoken123");
+    expect(prompt).not.toContain("<여기에_토큰_입력>");
   });
 });
 
