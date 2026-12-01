@@ -22,35 +22,41 @@ import { moveItem } from "../lib/noteOrder";
 type Props = {
   groups: Group[];
   selectedGroupId: string | null;
+  startupGroupId?: string | null;
   defaultGroupName: string;
   isMobile?: boolean;
   disabled?: boolean;
   onSelectGroup: (groupId: string) => void;
   onRenameGroup: (groupId: string, groupName: string) => void;
   onDeleteGroup: (groupId: string, groupName: string) => void;
+  onToggleStartupGroup?: (groupId: string) => void;
   onReorder: (nextGroups: Group[]) => void;
 };
 
 type RowProps = {
   group: Group;
   isActive: boolean;
+  isStartupGroup: boolean;
   isMobile: boolean;
   isSortingDisabled: boolean;
   showActions: boolean;
   onSelectGroup: (groupId: string) => void;
   onRenameGroup: (groupId: string, groupName: string) => void;
   onDeleteGroup: (groupId: string, groupName: string) => void;
+  onToggleStartupGroup?: (groupId: string) => void;
 };
 
 function SortableGroupRow({
   group,
   isActive,
+  isStartupGroup,
   isMobile,
   isSortingDisabled,
   showActions,
   onSelectGroup,
   onRenameGroup,
   onDeleteGroup,
+  onToggleStartupGroup,
 }: RowProps) {
   const [isHovered, setIsHovered] = useState(false);
   const [isFocusedWithin, setIsFocusedWithin] = useState(false);
@@ -104,10 +110,13 @@ function SortableGroupRow({
     setIsEditing(false);
   }
 
+  const isRowInteractive = isMobile || isActive || isHovered || isFocusedWithin;
   const showRowActions =
     showActions &&
-    (isMobile || isActive || isHovered || isFocusedWithin || isEditing || isConfirmingDelete);
-  const showDragHandle = isMobile || isActive || isHovered || isFocusedWithin || isDragging;
+    (isRowInteractive || isEditing || isConfirmingDelete);
+  const showStartupButton =
+    Boolean(onToggleStartupGroup) && (isStartupGroup || isRowInteractive);
+  const showDragHandle = isRowInteractive || isDragging;
 
   const rowStyle: CSSProperties = {
     ...styles.groupRow,
@@ -222,15 +231,36 @@ function SortableGroupRow({
           >
             {group.name}
           </button>
-          {showActions && (
+          {(showActions || onToggleStartupGroup) && (
             <div
               style={{
                 ...styles.groupActionButtons,
                 ...(isMobile ? styles.groupActionButtonsMobile : {}),
-                ...(!showRowActions ? styles.subtleHandleHidden : {}),
               }}
             >
-              {isConfirmingDelete ? (
+              {onToggleStartupGroup && !isConfirmingDelete && (
+                <button
+                  type="button"
+                  style={{
+                    ...styles.startupButton,
+                    ...(isMobile ? styles.startupButtonMobile : {}),
+                    ...(isActive && !isStartupGroup ? styles.activeIconButton : {}),
+                    ...(isStartupGroup ? styles.startupButtonActive : {}),
+                    ...(!showStartupButton ? styles.subtleHandleHidden : {}),
+                  }}
+                  onClick={() => onToggleStartupGroup(group.id)}
+                  aria-pressed={isStartupGroup}
+                  aria-label={
+                    isStartupGroup
+                      ? `${group.name} 시작 그룹 해제`
+                      : `${group.name} 시작 그룹으로 설정`
+                  }
+                  title={isStartupGroup ? "시작 그룹 해제" : "로그인 시 이 그룹으로 시작"}
+                >
+                  {isStartupGroup ? "★" : "☆"}
+                </button>
+              )}
+              {showActions && (isConfirmingDelete ? (
                 <>
                   <button
                     type="button"
@@ -261,7 +291,13 @@ function SortableGroupRow({
                   </button>
                 </>
               ) : (
-                <>
+                <div
+                  style={{
+                    ...styles.groupEditActions,
+                    ...(isMobile ? styles.groupEditActionsMobile : {}),
+                    ...(!showRowActions ? styles.subtleHandleHidden : {}),
+                  }}
+                >
                   <button
                     type="button"
                     style={{
@@ -288,8 +324,8 @@ function SortableGroupRow({
                   >
                     삭제
                   </button>
-                </>
-              )}
+                </div>
+              ))}
             </div>
           )}
         </>
@@ -301,12 +337,14 @@ function SortableGroupRow({
 export function SortableGroupList({
   groups,
   selectedGroupId,
+  startupGroupId = null,
   defaultGroupName,
   isMobile = false,
   disabled = false,
   onSelectGroup,
   onRenameGroup,
   onDeleteGroup,
+  onToggleStartupGroup,
   onReorder,
 }: Props) {
   const sensors = useSensors(
@@ -342,12 +380,14 @@ export function SortableGroupList({
             key={group.id}
             group={group}
             isActive={selectedGroupId === group.id}
+            isStartupGroup={startupGroupId === group.id}
             isMobile={isMobile}
             isSortingDisabled={isSortingDisabled}
             showActions={group.name !== defaultGroupName}
             onSelectGroup={onSelectGroup}
             onRenameGroup={onRenameGroup}
             onDeleteGroup={onDeleteGroup}
+            onToggleStartupGroup={onToggleStartupGroup}
           />
         ))}
       </SortableContext>
@@ -422,11 +462,47 @@ const styles = {
     alignItems: "center",
     gap: "2px",
     paddingRight: "4px",
-    transition: "opacity var(--motion-fast) var(--easing-standard)",
   } satisfies CSSProperties,
   groupActionButtonsMobile: {
     gap: "4px",
     paddingRight: "6px",
+  } satisfies CSSProperties,
+  groupEditActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+    transition: "opacity var(--motion-fast) var(--easing-standard)",
+  } satisfies CSSProperties,
+  groupEditActionsMobile: {
+    gap: "4px",
+  } satisfies CSSProperties,
+  startupButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "none",
+    border: "1px solid transparent",
+    borderRadius: "999px",
+    color: "inherit",
+    opacity: 0.72,
+    fontSize: "13px",
+    lineHeight: 1,
+    minWidth: "28px",
+    minHeight: "28px",
+    padding: 0,
+    flexShrink: 0,
+    cursor: "pointer",
+    transition: "opacity var(--motion-fast) var(--easing-standard), color var(--motion-fast) var(--easing-standard)",
+  } satisfies CSSProperties,
+  startupButtonMobile: {
+    minWidth: "36px",
+    minHeight: "36px",
+    fontSize: "15px",
+    opacity: 0.9,
+  } satisfies CSSProperties,
+  startupButtonActive: {
+    color: "var(--color-brand-primary)",
+    opacity: 1,
   } satisfies CSSProperties,
   dragHandle: {
     minWidth: "28px",

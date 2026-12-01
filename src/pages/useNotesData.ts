@@ -57,7 +57,11 @@ export function useNotesData({
   const groupsInFlightRef = useRef<Promise<Group[]> | null>(null);
   const notesInFlightRef = useRef<Map<string, Promise<Note[]>>>(new Map());
   const notesRequestSequenceRef = useRef(0);
-  const currentScopeKeyRef = useRef(ALL_NOTES_SCOPE_KEY);
+  const currentScopeKeyRef = useRef(
+    selectedGroupId === TRASH_NOTES_SCOPE_KEY
+      ? TRASH_NOTES_SCOPE_KEY
+      : selectedGroupId ?? ALL_NOTES_SCOPE_KEY
+  );
   const lastRequestedScopeKeyRef = useRef<string | null>(null);
 
   const syncVisibleNotesFromCurrentScope = useCallback(() => {

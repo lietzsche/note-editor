@@ -159,6 +159,10 @@ type Props = {
   accountSwitchBusy?: boolean;
   startupNoteId?: string | null;
   onToggleStartupNote?: (noteId: string) => void;
+  startupGroupId?: string | null;
+  onToggleStartupGroup?: (groupId: string) => void;
+  defaultPreviewEnabled?: boolean;
+  onDefaultPreviewEnabledChange?: (enabled: boolean) => void;
   onSwitchAccount?: (userId: string) => void;
   onRequestAddAccount?: () => void;
   onLogoutAll?: () => void;
@@ -265,6 +269,10 @@ export function NotesPageLayout({
   accountSwitchBusy = false,
   startupNoteId = null,
   onToggleStartupNote,
+  startupGroupId = null,
+  onToggleStartupGroup,
+  defaultPreviewEnabled = true,
+  onDefaultPreviewEnabledChange,
   onSwitchAccount,
   onRequestAddAccount,
   onLogoutAll,
@@ -437,12 +445,14 @@ export function NotesPageLayout({
         <SortableGroupList
           groups={groups}
           selectedGroupId={selectedGroupId}
+          startupGroupId={startupGroupId}
           defaultGroupName={defaultGroupName}
           isMobile={isMobile}
           disabled={groupReorderBusy}
           onSelectGroup={onSelectGroup}
           onRenameGroup={onRenameGroup}
           onDeleteGroup={onDeleteGroup}
+          onToggleStartupGroup={onToggleStartupGroup}
           onReorder={onReorderGroups}
         />
       </div>
@@ -520,6 +530,19 @@ export function NotesPageLayout({
               <span>자동 집중</span>
             </label>
           )}
+          {onDefaultPreviewEnabledChange && (
+            <label
+              className="slim-sidebar__pref-row"
+              title="노트를 열 때 미리보기 모드로 먼저 표시"
+            >
+              <input
+                type="checkbox"
+                checked={defaultPreviewEnabled}
+                onChange={(event) => onDefaultPreviewEnabledChange(event.target.checked)}
+              />
+              <span>기본 미리보기</span>
+            </label>
+          )}
           <div className="slim-sidebar__action-grid">
             {onOpenGuide && (
               <button
@@ -592,7 +615,21 @@ export function NotesPageLayout({
           </div>
         </div>
       ) : (
-        <div style={styles.sidebarFooterActions}>
+        <>
+          {onDefaultPreviewEnabledChange && (
+            <label
+              className="slim-sidebar__pref-row"
+              title="노트를 열 때 미리보기 모드로 먼저 표시"
+            >
+              <input
+                type="checkbox"
+                checked={defaultPreviewEnabled}
+                onChange={(event) => onDefaultPreviewEnabledChange(event.target.checked)}
+              />
+              <span>기본 미리보기</span>
+            </label>
+          )}
+          <div style={styles.sidebarFooterActions}>
           {onOpenGuide && (
             <button
               type="button"
@@ -649,6 +686,7 @@ export function NotesPageLayout({
             <LogoutIcon />
           </button>
         </div>
+        </>
       )}
     </div>
   );
@@ -1305,6 +1343,17 @@ export function NotesPageLayout({
                     ...styles.markdownPreviewContainer,
                     ...(isMobile ? { ...styles.markdownPreviewContainerMobile, touchAction: "pan-y" } : {}),
                   }}
+                  onDoubleClick={
+                    !isMobile && !isSelectedNoteReadOnly && onEditorModeChange
+                      ? (event) => {
+                        const target = event.target as HTMLElement | null;
+                        if (target?.closest("a, button, input, label, summary, nav")) {
+                          return;
+                        }
+                        onEditorModeChange("edit");
+                      }
+                      : undefined
+                  }
                   onTouchStart={
                     isMobile && adjacentNotes.totalCount > 1
                       ? (event) => {

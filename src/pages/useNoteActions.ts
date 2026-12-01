@@ -27,6 +27,7 @@ type UseNoteActionsArgs = {
   newGroupName: string;
   onLogout: (nextSession: AuthSession | null) => void;
   onNoteTrashed?: (noteId: string) => void;
+  onGroupDeleted?: (groupId: string) => void;
   hasBlockingEdits: () => boolean;
   openTransitionDialog: (action: PendingAction) => void;
   clearSelectedNoteView: () => void;
@@ -77,6 +78,7 @@ export function useNoteActions({
   newGroupName,
   onLogout,
   onNoteTrashed,
+  onGroupDeleted,
   hasBlockingEdits,
   openTransitionDialog,
   clearSelectedNoteView,
@@ -329,6 +331,7 @@ export function useNoteActions({
 
     try {
       await api.groups.delete(id);
+      onGroupDeleted?.(id);
       removeGroup(id);
       invalidateAllNotesCache();
       if (wasSelectedGroup) setSelectedGroupId(null);
@@ -347,6 +350,7 @@ export function useNoteActions({
   }, [
     invalidateAllNotesCache,
     loadNotes,
+    onGroupDeleted,
     openNote,
     removeGroup,
     selectedGroupId,

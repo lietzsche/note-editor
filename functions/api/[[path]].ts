@@ -227,11 +227,23 @@ async function resolveValidStartupNoteId(
   return note?.id ?? null;
 }
 
+async function resolveValidStartupGroupId(
+  db: D1Database,
+  userId: string,
+  startupGroupId: string | null | undefined
+): Promise<string | null> {
+  if (!startupGroupId) return null;
+
+  const group = await findOwnedGroup(db, userId, startupGroupId);
+  return group?.id ?? null;
+}
+
 function buildAuthResponse(params: {
   userId: string;
   username: string;
   passwordResetRequired: number | boolean;
   startupNoteId: string | null;
+  startupGroupId?: string | null;
   accounts: AccountSummary[];
 }) {
   return {
@@ -239,6 +251,7 @@ function buildAuthResponse(params: {
     username: params.username,
     passwordChangeRequired: Boolean(params.passwordResetRequired),
     startupNoteId: params.startupNoteId,
+    startupGroupId: params.startupGroupId ?? null,
     accounts: params.accounts,
   };
 }
@@ -249,7 +262,7 @@ async function loadAuthSessionResponse(
   accounts: AccountSummary[]
 ) {
   const user = await db.prepare(
-    "SELECT id, username, password_reset_required, startup_note_id FROM users WHERE id = ?"
+    "SELECT id, username, password_reset_required, startup_note_id, startup_group_id FROM users WHERE id = ?"
   )
     .bind(userId)
     .first<{
@@ -257,6 +270,7 @@ async function loadAuthSessionResponse(
       username: string;
       password_reset_required: number;
       startup_note_id: string | null;
+      startup_group_id: string | null;
     }>();
 
   if (!user) return null;
@@ -266,12 +280,18 @@ async function loadAuthSessionResponse(
     user.id,
     user.startup_note_id
   );
+  const startupGroupId = await resolveValidStartupGroupId(
+    db,
+    user.id,
+    user.startup_group_id
+  );
 
   return buildAuthResponse({
     userId: user.id,
     username: user.username,
     passwordResetRequired: user.password_reset_required,
     startupNoteId,
+    startupGroupId,
     accounts,
   });
 }
@@ -329,6 +349,7 @@ app.post("/api/auth/signup", async (c) => {
       username,
       passwordResetRequired: false,
       startupNoteId: null,
+      startupGroupId: null,
       accounts: createdSession.accounts,
     }),
   }, 201);
@@ -359,7 +380,7 @@ app.post("/api/auth/login", async (c) => {
     return err("RATE_LIMITED", "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요.", 429);
 
   const user = await c.env.DB.prepare(
-    "SELECT id, username, password_hash, password_reset_required, startup_note_id FROM users WHERE username = ?"
+    "SELECT id, username, password_hash, password_reset_required, startup_note_id, startup_group_id FROM users WHERE username = ?"
   )
     .bind(username)
     .first<{
@@ -368,6 +389,7 @@ app.post("/api/auth/login", async (c) => {
       password_hash: string;
       password_reset_required: number;
       startup_note_id: string | null;
+      startup_group_id: string | null;
     }>();
 
   if (!user) {
@@ -407,12 +429,18 @@ app.post("/api/auth/login", async (c) => {
     user.id,
     user.startup_note_id
   );
+  const startupGroupId = await resolveValidStartupGroupId(
+    c.env.DB,
+    user.id,
+    user.startup_group_id
+  );
   return c.json({
     data: buildAuthResponse({
       userId: user.id,
       username: user.username,
       passwordResetRequired: user.password_reset_required,
       startupNoteId,
+      startupGroupId,
       accounts: createdSession.accounts,
     }),
   }, 200);
@@ -527,6 +555,32 @@ app.put("/api/auth/startup-note", async (c) => {
   return ok({ startupNoteId: body.noteId });
 });
 
+app.put("/api/auth/startup-group", async (c) => {
+  const bearerBlocked = rejectBearerOnSessionOnlyRoute(c);
+  if (bearerBlocked) return bearerBlocked;
+
+  const session = await getSession(c);
+  if (!session) return unauthorized();
+
+  const body = await c.req.json<{ groupId?: string | null }>();
+  if (body.groupId === undefined || (body.groupId !== null && typeof body.groupId !== "string")) {
+    return err("VALIDATION", "groupId는 문자열 또는 null이어야 합니다.");
+  }
+
+  if (body.groupId !== null) {
+    const group = await findOwnedGroup(c.env.DB, session.userId, body.groupId);
+    if (!group) return notFound();
+  }
+
+  await c.env.DB.prepare(
+    "UPDATE users SET startup_group_id = ? WHERE id = ?"
+  )
+    .bind(body.groupId, session.userId)
+    .run();
+
+  return ok({ startupGroupId: body.groupId });
+});
+
 app.get("/api/auth/me", async (c) => {
   if (extractBearerToken(c.req.header("authorization")).present) {
     const authResult = await requireAuth(c, "read");
@@ -575,10 +629,16 @@ app.post("/api/auth/change-password", async (c) => {
   }
 
   const user = await c.env.DB.prepare(
-    "SELECT id, username, password_hash, startup_note_id FROM users WHERE id = ?"
+    "SELECT id, username, password_hash, startup_note_id, startup_group_id FROM users WHERE id = ?"
   )
     .bind(session.userId)
-    .first<{ id: string; username: string; password_hash: string; startup_note_id: string | null }>();
+    .first<{
+      id: string;
+      username: string;
+      password_hash: string;
+      startup_note_id: string | null;
+      startup_group_id: string | null;
+    }>();
 
   if (!user) return unauthorized();
 
@@ -610,11 +670,17 @@ app.post("/api/auth/change-password", async (c) => {
     user.id,
     user.startup_note_id
   );
+  const startupGroupId = await resolveValidStartupGroupId(
+    c.env.DB,
+    user.id,
+    user.startup_group_id
+  );
   return ok(buildAuthResponse({
     userId: user.id,
     username: user.username,
     passwordResetRequired: false,
     startupNoteId,
+    startupGroupId,
     accounts: ctx.accounts,
   }));
 });
@@ -1070,6 +1136,12 @@ app.delete("/api/groups/:id", async (c) => {
       .bind(defaultGroupId, groupId, auth.userId)
       .run();
   }
+
+  await c.env.DB.prepare(
+    "UPDATE users SET startup_group_id = NULL WHERE id = ? AND startup_group_id = ?"
+  )
+    .bind(auth.userId, groupId)
+    .run();
 
   await c.env.DB.prepare("DELETE FROM groups WHERE id = ? AND user_id = ?")
     .bind(groupId, auth.userId)

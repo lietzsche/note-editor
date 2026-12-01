@@ -20,6 +20,7 @@ import { showToast, toastStore } from "../lib/toastStore";
 import { backHandlerStack, installBackGuard } from "../lib/backNavigation";
 import { useBackHandler } from "../lib/useBackHandler";
 import {
+  DEFAULT_PREVIEW_MODE_STORAGE_KEY,
   readStorageBoolean,
   writeStorageBoolean,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
@@ -80,9 +81,11 @@ type Props = {
   username: string;
   accounts?: AccountSummary[];
   startupNoteId?: string | null;
+  startupGroupId?: string | null;
   passwordChangeRequired: boolean;
   onSessionChange?: (session: AuthSession) => void;
   onStartupNoteIdChange?: (noteId: string | null) => void;
+  onStartupGroupIdChange?: (groupId: string | null) => void;
   onPasswordChangeRequiredChange: (required: boolean) => void;
   onLogout: (nextSession: AuthSession | null) => void;
 };
@@ -102,14 +105,16 @@ export default function NotesPage({
   username,
   accounts = [],
   startupNoteId = null,
+  startupGroupId = null,
   passwordChangeRequired,
   onSessionChange,
   onStartupNoteIdChange,
+  onStartupGroupIdChange,
   onPasswordChangeRequiredChange,
   onLogout,
 }: Props) {
   const navigate = useNavigate();
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(() => startupGroupId ?? null);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -124,12 +129,18 @@ export default function NotesPage({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const lastRefreshAtRef = useRef(0);
   const startupAutoOpenHandledRef = useRef(false);
+  const crossGroupStartupNoteIdRef = useRef<string | null>(null);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" && window.matchMedia(MOBILE_MEDIA_QUERY).matches
   );
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("notes");
   const [focusMode, setFocusMode] = useState<FocusMode>("off");
-  const [editorMode, setEditorMode] = useState<"edit" | "preview">("edit");
+  const [defaultPreviewEnabled, setDefaultPreviewEnabled] = useState(() =>
+    readStorageBoolean(DEFAULT_PREVIEW_MODE_STORAGE_KEY, true)
+  );
+  const [editorMode, setEditorMode] = useState<"edit" | "preview">(() =>
+    defaultPreviewEnabled ? "preview" : "edit"
+  );
   const zenMode = focusMode !== "off";
   const [autoFocusEnabled, setAutoFocusEnabled] = useState(() =>
     readStorageBoolean(AUTO_FOCUS_ENABLED_STORAGE_KEY, true)
@@ -146,6 +157,11 @@ export default function NotesPage({
       writeStorageBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY, next);
       return next;
     });
+  }
+
+  function handleDefaultPreviewEnabledChange(enabled: boolean) {
+    setDefaultPreviewEnabled(enabled);
+    writeStorageBoolean(DEFAULT_PREVIEW_MODE_STORAGE_KEY, enabled);
   }
 
   function cancelAutoFocusTimer() {
@@ -375,6 +391,11 @@ export default function NotesPage({
     onNoteTrashed: (trashedNoteId) => {
       if (trashedNoteId === startupNoteId) {
         onStartupNoteIdChange?.(null);
+      }
+    },
+    onGroupDeleted: (deletedGroupId) => {
+      if (deletedGroupId === startupGroupId) {
+        onStartupGroupIdChange?.(null);
       }
     },
     hasBlockingEdits,
@@ -777,6 +798,7 @@ export default function NotesPage({
   }
 
   function applyGroupSelection(groupId: string | null) {
+    crossGroupStartupNoteIdRef.current = null;
     if (PERF_DEBUG_ENABLED) {
       pendingGroupPerfRef.current = {
         groupId,
@@ -824,6 +846,7 @@ export default function NotesPage({
     const nextEditorState = getClearedNoteEditorState({ isMobile });
 
     resetPersistenceSession();
+    crossGroupStartupNoteIdRef.current = null;
     selectedNoteIdRef.current = null;
     selectedNoteUpdatedAtRef.current = null;
     setSelectedNote(nextEditorState.selectedNote);
@@ -838,18 +861,21 @@ export default function NotesPage({
     setConflictNote(nextEditorState.conflictNote);
     setPendingAction(nextEditorState.pendingAction);
     setDialogMode(nextEditorState.dialogMode);
-    setEditorMode("edit");
+    setEditorMode(defaultPreviewEnabled ? "preview" : "edit");
     if (nextEditorState.mobilePanel) {
       setMobilePanel(nextEditorState.mobilePanel);
     }
   }
 
-  function openNote(note: Note, options?: { isNewlyCreated?: boolean }) {
+  function openNote(note: Note, options?: { isNewlyCreated?: boolean; isCrossGroupStartup?: boolean }) {
     const noteOpenStart = PERF_DEBUG_ENABLED ? performance.now() : 0;
     const nextEditorState = getOpenedNoteEditorState({ note, isMobile });
     const initialDraftTitle = options?.isNewlyCreated ? "" : nextEditorState.title;
 
     resetPersistenceSession();
+    if (!options?.isCrossGroupStartup) {
+      crossGroupStartupNoteIdRef.current = null;
+    }
     selectedNoteIdRef.current = note.id;
     selectedNoteUpdatedAtRef.current = note.updated_at;
     titleRef.current = initialDraftTitle;
@@ -925,7 +951,6 @@ export default function NotesPage({
     if (
       startupAutoOpenHandledRef.current ||
       !startupNoteId ||
-      selectedGroupId !== null ||
       selectedNote ||
       notesLoadState !== "ready"
     ) {
@@ -938,9 +963,27 @@ export default function NotesPage({
     );
     if (startupNote) {
       openNote(startupNote);
-    } else {
-      onStartupNoteIdChange?.(null);
+      return;
     }
+
+    if (selectedGroupId !== null) {
+      void api.notes.get(startupNoteId)
+        .then((fetchedNote) => {
+          if (selectedNoteIdRef.current !== null) return;
+          if (fetchedNote.deleted_at != null) {
+            onStartupNoteIdChange?.(null);
+            return;
+          }
+          crossGroupStartupNoteIdRef.current = fetchedNote.id;
+          openNote(fetchedNote, { isCrossGroupStartup: true });
+        })
+        .catch(() => {
+          onStartupNoteIdChange?.(null);
+        });
+      return;
+    }
+
+    onStartupNoteIdChange?.(null);
   }, [notesLoadState, notes, selectedGroupId, selectedNote, startupNoteId, onStartupNoteIdChange]);
 
   async function handleToggleStartupNote(noteId: string) {
@@ -957,6 +1000,24 @@ export default function NotesPage({
       showToast({
         tone: "error",
         message: error instanceof ApiError ? error.message : "시작 노트 설정을 변경하지 못했습니다.",
+      });
+    }
+  }
+
+  async function handleToggleStartupGroup(groupId: string) {
+    const nextGroupId = startupGroupId === groupId ? null : groupId;
+    try {
+      const result = await api.auth.setStartupGroup(nextGroupId);
+      onStartupGroupIdChange?.(result.startupGroupId);
+      showToast({
+        message: result.startupGroupId
+          ? "로그인 시 자동으로 열리는 시작 그룹으로 설정했습니다."
+          : "시작 그룹 설정을 해제했습니다.",
+      });
+    } catch (error) {
+      showToast({
+        tone: "error",
+        message: error instanceof ApiError ? error.message : "시작 그룹 설정을 변경하지 못했습니다.",
       });
     }
   }
@@ -1104,6 +1165,7 @@ export default function NotesPage({
 
   useEffect(() => {
     if (!selectedNote || selectedGroupId === null) return;
+    if (crossGroupStartupNoteIdRef.current === selectedNote.id) return;
 
     const noteStillVisible = notes.some((note) => note.id === selectedNote.id);
     if (!noteStillVisible) {
@@ -1419,6 +1481,12 @@ export default function NotesPage({
         onToggleStartupNote={(noteId) => {
           void handleToggleStartupNote(noteId);
         }}
+        startupGroupId={startupGroupId}
+        onToggleStartupGroup={(groupId) => {
+          void handleToggleStartupGroup(groupId);
+        }}
+        defaultPreviewEnabled={defaultPreviewEnabled}
+        onDefaultPreviewEnabledChange={handleDefaultPreviewEnabledChange}
         onSwitchAccount={handleSwitchAccount}
         onRequestAddAccount={handleRequestAddAccount}
         onLogoutAll={handleLogoutAll}

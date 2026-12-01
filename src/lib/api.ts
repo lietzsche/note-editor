@@ -80,6 +80,11 @@ export const api = {
         method: "PUT",
         body: JSON.stringify({ noteId }),
       }),
+    setStartupGroup: (groupId: string | null) =>
+      request<{ startupGroupId: string | null }>("/api/auth/startup-group", {
+        method: "PUT",
+        body: JSON.stringify({ groupId }),
+      }),
     me: () =>
       request<AuthSession>("/api/auth/me"),
     changePassword: (currentPassword: string, newPassword: string) =>
@@ -257,6 +262,7 @@ export type AuthSession = {
   username: string;
   passwordChangeRequired: boolean;
   startupNoteId: string | null;
+  startupGroupId?: string | null;
   accounts: AccountSummary[];
 };
 

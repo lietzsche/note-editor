@@ -1,4 +1,5 @@
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "note-editor:sidebar-collapsed";
+export const DEFAULT_PREVIEW_MODE_STORAGE_KEY = "note-editor:default-preview-mode";
 
 export function readStorageBoolean(key: string, fallback = false): boolean {
   if (typeof window === "undefined" || !window.localStorage) {
