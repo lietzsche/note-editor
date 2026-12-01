@@ -322,5 +322,39 @@ describe("Sidebar refresh button", () => {
 
     const html = renderToStaticMarkup(<NotesPageLayout {...layoutProps} />);
     expect(html).toContain('aria-label="노트 새로고침"');
+
+    const note1 = makeNote("n1", "1화. 시작", 0);
+    const desktopOpenPreview = renderToStaticMarkup(
+      <NotesPageLayout
+        {...layoutProps}
+        notes={[note1]}
+        totalNotesCount={1}
+        selectedNote={note1}
+        title={note1.title}
+        content={note1.content}
+        editorMode="preview"
+        onEditorModeChange={noop}
+        isSidebarCollapsed={false}
+      />
+    );
+    expect(desktopOpenPreview).toContain('aria-label="노트 새로고침"');
+    expect(desktopOpenPreview).not.toContain('aria-label="미리보기 새로고침"');
+
+    const desktopCollapsedPreview = renderToStaticMarkup(
+      <NotesPageLayout
+        {...layoutProps}
+        notes={[note1]}
+        totalNotesCount={1}
+        selectedNote={note1}
+        title={note1.title}
+        content={note1.content}
+        editorMode="preview"
+        onEditorModeChange={noop}
+        isSidebarCollapsed
+        showNotesPanel={false}
+      />
+    );
+    expect(desktopCollapsedPreview).not.toContain('aria-label="노트 새로고침"');
+    expect(desktopCollapsedPreview).toContain('aria-label="미리보기 새로고침"');
   });
 });

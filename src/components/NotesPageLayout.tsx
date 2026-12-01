@@ -1294,7 +1294,7 @@ export function NotesPageLayout({
                       }
                       : null
                   }
-                  onRefresh={onRefresh}
+                  onRefresh={isMobile || isSidebarCollapsed ? onRefresh : undefined}
                   refreshing={isRefreshing}
                 />
               )}

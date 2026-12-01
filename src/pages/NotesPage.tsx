@@ -122,6 +122,7 @@ export default function NotesPage({
   const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
   const [accountSwitchBusy, setAccountSwitchBusy] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const lastRefreshAtRef = useRef(0);
   const startupAutoOpenHandledRef = useRef(false);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" && window.matchMedia(MOBILE_MEDIA_QUERY).matches
@@ -996,8 +997,9 @@ export default function NotesPage({
     void handleLogout("all");
   }
 
-  async function handleRefreshNotes() {
+  async function handleRefreshNotes(options?: { silent?: boolean }) {
     if (isRefreshing) return;
+    lastRefreshAtRef.current = Date.now();
     setIsRefreshing(true);
     try {
       await Promise.all([
@@ -1025,16 +1027,36 @@ export default function NotesPage({
         }
       }
 
-      showToast({ tone: "success", message: "최신 노트를 불러왔습니다." });
+      if (!options?.silent) {
+        showToast({ tone: "success", message: "최신 노트를 불러왔습니다." });
+      }
     } catch (error) {
-      showToast({
-        tone: "error",
-        message: error instanceof ApiError ? error.message : "노트를 새로고침하지 못했습니다.",
-      });
+      if (!options?.silent) {
+        showToast({
+          tone: "error",
+          message: error instanceof ApiError ? error.message : "노트를 새로고침하지 못했습니다.",
+        });
+      }
     } finally {
       setIsRefreshing(false);
     }
   }
+
+  // 다른 앱/LLM 창에서 돌아올 때 미저장 편집이 없으면 조용히 최신 상태를 동기화한다.
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+
+    const AUTO_REFRESH_THROTTLE_MS = 5_000;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      if (isRefreshing || hasBlockingEdits()) return;
+      if (Date.now() - lastRefreshAtRef.current < AUTO_REFRESH_THROTTLE_MS) return;
+      void handleRefreshNotes({ silent: true });
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [hasBlockingEdits, isRefreshing, selectedGroupId]);
 
   async function executePendingAction(action: PendingAction) {
     if (action.type === "select-note") {
