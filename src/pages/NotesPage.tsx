@@ -58,6 +58,10 @@ import {
 import { TRASH_NOTES_SCOPE_KEY } from "../lib/noteCache";
 import { getNoteGroupSelectValue } from "../lib/noteGroupSelect";
 import {
+  getAdjacentNotes,
+  getPreviewKeyboardDirection,
+} from "../lib/notePreviewNavigation";
+import {
   appendPerfSample,
   buildPerfConsoleLine,
   type PerfSample,
@@ -860,7 +864,9 @@ export default function NotesPage({
     setConflictNote(nextEditorState.conflictNote);
     setPendingAction(nextEditorState.pendingAction);
     setDialogMode(nextEditorState.dialogMode);
-    setEditorMode("edit");
+    if (options?.isNewlyCreated) {
+      setEditorMode("edit");
+    }
     if (nextEditorState.mobilePanel) {
       setMobilePanel(nextEditorState.mobilePanel);
     }
@@ -1109,6 +1115,49 @@ export default function NotesPage({
     zenMode,
     isSidebarCollapsed,
   });
+
+  useEffect(() => {
+    if (editorMode !== "preview" || !selectedNote || dialogMode) return undefined;
+    if (isAccountSecurityOpen || isApiTokenPanelOpen || isAdminConsoleOpen || isAddAccountOpen) {
+      return undefined;
+    }
+
+    const handlePreviewKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const direction = getPreviewKeyboardDirection(event);
+      if (!direction) return;
+
+      const { prevNote, nextNote } = getAdjacentNotes(filteredNotes, selectedNote.id);
+      const targetNote = direction === "prev" ? prevNote : nextNote;
+      if (!targetNote) return;
+
+      event.preventDefault();
+      selectNote(targetNote);
+    };
+
+    window.addEventListener("keydown", handlePreviewKeyDown);
+    return () => window.removeEventListener("keydown", handlePreviewKeyDown);
+  }, [
+    dialogMode,
+    editorMode,
+    filteredNotes,
+    isAccountSecurityOpen,
+    isAddAccountOpen,
+    isAdminConsoleOpen,
+    isApiTokenPanelOpen,
+    selectedNote,
+  ]);
+
   const selectedNoteGroupValue = selectedNote
     ? getNoteGroupSelectValue(selectedNote.group_id, defaultGroupId)
     : "";

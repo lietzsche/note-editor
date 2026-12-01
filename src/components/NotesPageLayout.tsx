@@ -19,11 +19,13 @@ import { CharacterCountIndicator } from "./CharacterCountIndicator";
 import { EditorMarkdownToolbar } from "./EditorMarkdownToolbar";
 import { EditorMoreMenu } from "./EditorMoreMenu";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { PreviewChapterNav } from "./PreviewChapterNav";
 import { PerformanceDebugPanel } from "./PerformanceDebugPanel";
 import { ShareStatusPanel } from "./ShareStatusPanel";
 import { SortableGroupList } from "./SortableGroupList";
 import { SortableNoteList } from "./SortableNoteList";
 import { TRASH_NOTES_SCOPE_KEY } from "../lib/noteCache";
+import { getAdjacentNotes } from "../lib/notePreviewNavigation";
 import type { MarkdownFormatType } from "../lib/markdownFormat";
 import ThemeToggle from "./ThemeToggle";
 import "../styles/slim-sidebar.css";
@@ -283,6 +285,8 @@ export function NotesPageLayout({
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [accountMenuOpen]);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const adjacentNotes = getAdjacentNotes(notes, selectedNote?.id ?? null);
   const isSelectedNoteReadOnly = selectedNote?.deleted_at != null;
   const isEditorSearchActive = Boolean(selectedNote && searchQuery.trim());
   const titleMatch = isEditorSearchActive ? findMatchRange(title, searchQuery) : null;
@@ -304,6 +308,12 @@ export function NotesPageLayout({
   useEffect(() => {
     if (!autoFocusMode) setAutoFocusNavigationOpen(false);
   }, [autoFocusMode]);
+
+  useEffect(() => {
+    if (editorMode === "preview" && previewContainerRef.current) {
+      previewContainerRef.current.scrollTop = 0;
+    }
+  }, [editorMode, selectedNote?.id]);
 
   useEffect(() => {
     setContentMatchIndex(0);
@@ -1242,10 +1252,29 @@ export function NotesPageLayout({
                   editorMode={editorMode}
                   onEditorModeChange={onEditorModeChange}
                   readOnly={isSelectedNoteReadOnly}
+                  previewNav={
+                    editorMode === "preview" && adjacentNotes.totalCount > 1 && adjacentNotes.currentIndex >= 0
+                      ? {
+                        currentIndex: adjacentNotes.currentIndex,
+                        totalCount: adjacentNotes.totalCount,
+                        hasPrev: Boolean(adjacentNotes.prevNote),
+                        hasNext: Boolean(adjacentNotes.nextNote),
+                        prevTitle: adjacentNotes.prevNote?.title,
+                        nextTitle: adjacentNotes.nextNote?.title,
+                        onPrev: () => {
+                          if (adjacentNotes.prevNote) onSelectNote(adjacentNotes.prevNote);
+                        },
+                        onNext: () => {
+                          if (adjacentNotes.nextNote) onSelectNote(adjacentNotes.nextNote);
+                        },
+                      }
+                      : null
+                  }
                 />
               )}
               {editorMode === "preview" ? (
                 <div
+                  ref={previewContainerRef}
                   style={{
                     ...styles.markdownPreviewContainer,
                     ...(isMobile ? styles.markdownPreviewContainerMobile : {}),
@@ -1256,6 +1285,13 @@ export function NotesPageLayout({
                     interactive={!isSelectedNoteReadOnly}
                     onToggleTask={onToggleMarkdownTask}
                     emptyText="아직 작성된 내용이 없습니다."
+                  />
+                  <PreviewChapterNav
+                    currentIndex={adjacentNotes.currentIndex}
+                    totalCount={adjacentNotes.totalCount}
+                    prevNote={adjacentNotes.prevNote}
+                    nextNote={adjacentNotes.nextNote}
+                    onSelectNote={onSelectNote}
                   />
                 </div>
               ) : (

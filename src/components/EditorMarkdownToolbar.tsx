@@ -1,6 +1,17 @@
 import React from "react";
 import type { MarkdownFormatType } from "../lib/markdownFormat";
 
+export interface PreviewToolbarNav {
+  currentIndex: number;
+  totalCount: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  prevTitle?: string;
+  nextTitle?: string;
+  onPrev: () => void;
+  onNext: () => void;
+}
+
 export interface EditorMarkdownToolbarProps {
   onApplyFormat: (formatType: MarkdownFormatType) => void;
   isMobile?: boolean;
@@ -8,6 +19,7 @@ export interface EditorMarkdownToolbarProps {
   editorMode?: "edit" | "preview";
   onEditorModeChange?: (mode: "edit" | "preview") => void;
   readOnly?: boolean;
+  previewNav?: PreviewToolbarNav | null;
 }
 
 interface ToolbarAction {
@@ -119,8 +131,10 @@ export function EditorMarkdownToolbar({
   editorMode = "edit",
   onEditorModeChange,
   readOnly = false,
+  previewNav = null,
 }: EditorMarkdownToolbarProps): React.JSX.Element {
   const showFormatButtons = !readOnly && editorMode === "edit";
+  const showPreviewNav = editorMode === "preview" && previewNav && previewNav.totalCount > 1 && previewNav.currentIndex >= 0;
 
   return (
     <div
@@ -216,6 +230,43 @@ export function EditorMarkdownToolbar({
               </React.Fragment>
             );
           })
+        ) : showPreviewNav ? (
+          <div className="preview-toolbar-nav" role="group" aria-label="이전편 및 다음편 이동">
+            <button
+              type="button"
+              className="preview-toolbar-nav__btn"
+              disabled={!previewNav.hasPrev}
+              onClick={previewNav.onPrev}
+              title={
+                previewNav.hasPrev
+                  ? `이전편: ${previewNav.prevTitle || "제목 없음"} (Alt + ←)`
+                  : "첫 번째 글입니다"
+              }
+              aria-label="이전편"
+            >
+              ← 이전편
+            </button>
+            <span
+              className="preview-toolbar-nav__count"
+              aria-label={`전체 ${previewNav.totalCount}편 중 ${previewNav.currentIndex + 1}번째`}
+            >
+              {previewNav.currentIndex + 1} / {previewNav.totalCount}
+            </span>
+            <button
+              type="button"
+              className="preview-toolbar-nav__btn"
+              disabled={!previewNav.hasNext}
+              onClick={previewNav.onNext}
+              title={
+                previewNav.hasNext
+                  ? `다음편: ${previewNav.nextTitle || "제목 없음"} (Alt + →)`
+                  : "마지막 글입니다"
+              }
+              aria-label="다음편"
+            >
+              다음편 →
+            </button>
+          </div>
         ) : (
           <span
             style={{
