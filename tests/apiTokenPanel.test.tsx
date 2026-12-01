@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ComponentProps } from "react";
 import {
   ApiTokenPanel,
+  buildEnvSnippet,
   buildLlmIntegrationPrompt,
 } from "../src/components/ApiTokenPanel";
 import { NotesPageLayout } from "../src/components/NotesPageLayout";
@@ -91,7 +92,7 @@ describe("ApiTokenPanel", () => {
     expect(html).toContain("폐기");
   });
 
-  it("renders the one-time token reveal banner with copy actions", () => {
+  it("renders the one-time token reveal banner with .env and env-var LLM prompt copy actions", () => {
     const html = renderToStaticMarkup(
       <ApiTokenPanel
         isOpen
@@ -112,35 +113,33 @@ describe("ApiTokenPanel", () => {
     );
 
     expect(html).toContain("새 API 토큰이 발급되었습니다: Automation Bot");
-    expect(html).toContain(
-      "이 토큰은 지금 한 번만 표시됩니다. 창을 닫으면 다시 확인할 수 없으니 안전한 곳에 보관하세요."
-    );
+    expect(html).toContain("$NOTE_API_TOKEN");
     expect(html).toContain(
       "ne_11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
     );
     expect(html).toContain("토큰 복사");
-    expect(html).toContain("토큰 포함 프롬프트 복사");
+    expect(html).toContain(".env 복사");
     expect(html).toContain("LLM 프롬프트 복사");
+    expect(html).not.toContain("토큰 포함 프롬프트 복사");
   });
 });
 
-describe("buildLlmIntegrationPrompt", () => {
-  it("normalizes trailing slashes and includes docs URLs and Bearer placeholder", () => {
+describe("buildEnvSnippet & buildLlmIntegrationPrompt", () => {
+  it("builds a .env snippet with normalized base URL and token", () => {
+    const snippet = buildEnvSnippet("https://notes.example.com/", "ne_testtoken123");
+
+    expect(snippet).toBe(
+      "NOTE_API_BASE_URL=https://notes.example.com\nNOTE_API_TOKEN=ne_testtoken123"
+    );
+  });
+
+  it("references $NOTE_API_TOKEN env var and forbids printing the secret in LLM responses", () => {
     const prompt = buildLlmIntegrationPrompt("https://notes.example.com/");
 
     expect(prompt).toContain("https://notes.example.com/api/docs.md");
     expect(prompt).toContain("https://notes.example.com/api/openapi.json");
-    expect(prompt).toContain("Authorization: Bearer <여기에_토큰_입력>");
-  });
-
-  it("embeds the raw token when provided", () => {
-    const prompt = buildLlmIntegrationPrompt(
-      "https://notes.example.com/",
-      "ne_testtoken123"
-    );
-
-    expect(prompt).toContain("Authorization: Bearer ne_testtoken123");
-    expect(prompt).not.toContain("<여기에_토큰_입력>");
+    expect(prompt).toContain("Authorization: Bearer $NOTE_API_TOKEN");
+    expect(prompt).toContain("절대 출력하지 마");
   });
 });
 

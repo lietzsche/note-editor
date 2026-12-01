@@ -19,16 +19,24 @@ type Props = {
   initialCreatedToken?: CreatedApiToken | null;
 };
 
-export function buildLlmIntegrationPrompt(origin: string, token?: string): string {
+export function buildEnvSnippet(origin: string, token: string): string {
   const baseUrl = origin.replace(/\/+$/, "");
-  const authValue = token?.trim() ? token.trim() : "<여기에_토큰_입력>";
+  return [
+    `NOTE_API_BASE_URL=${baseUrl}`,
+    `NOTE_API_TOKEN=${token.trim()}`,
+  ].join("\n");
+}
+
+export function buildLlmIntegrationPrompt(origin: string): string {
+  const baseUrl = origin.replace(/\/+$/, "");
   return [
     `다음 Note Editor API 문서를 먼저 읽고 내 노트를 조회·검색·작성·수정해줘.`,
     `- API 문서 (Markdown): ${baseUrl}/api/docs.md`,
     `- OpenAPI 스펙 (JSON): ${baseUrl}/api/openapi.json`,
-    `- 인증 헤더: Authorization: Bearer ${authValue}`,
+    `- 인증 헤더: Authorization: Bearer $NOTE_API_TOKEN (.env 또는 로컬 환경변수 사용)`,
     ``,
     `요청 전에 문서의 엔드포인트, 스코프, 낙관적 동시성(updated_at) 규칙을 확인하고 안전하게 호출해줘.`,
+    `보안을 위해 NOTE_API_TOKEN 원문 값은 채팅 응답이나 로그에 절대 출력하지 마.`,
   ].join("\n");
 }
 
@@ -73,7 +81,7 @@ export function ApiTokenPanel({
 
   const [createdToken, setCreatedToken] = useState<CreatedApiToken | null>(initialCreatedToken);
   const [tokenCopyFeedback, setTokenCopyFeedback] = useState<CopyFeedback>("idle");
-  const [tokenPromptCopyFeedback, setTokenPromptCopyFeedback] = useState<CopyFeedback>("idle");
+  const [envCopyFeedback, setEnvCopyFeedback] = useState<CopyFeedback>("idle");
   const [promptCopyFeedback, setPromptCopyFeedback] = useState<CopyFeedback>("idle");
 
   const [confirmingRevokeId, setConfirmingRevokeId] = useState<string | null>(null);
@@ -109,7 +117,7 @@ export function ApiTokenPanel({
       setActionError(null);
       setConfirmingRevokeId(null);
       setTokenCopyFeedback("idle");
-      setTokenPromptCopyFeedback("idle");
+      setEnvCopyFeedback("idle");
       setPromptCopyFeedback("idle");
       setName("");
       setScopePreset("read_write");
@@ -129,10 +137,10 @@ export function ApiTokenPanel({
   }, [tokenCopyFeedback]);
 
   useEffect(() => {
-    if (tokenPromptCopyFeedback === "idle") return undefined;
-    const timer = setTimeout(() => setTokenPromptCopyFeedback("idle"), 2000);
+    if (envCopyFeedback === "idle") return undefined;
+    const timer = setTimeout(() => setEnvCopyFeedback("idle"), 2000);
     return () => clearTimeout(timer);
-  }, [tokenPromptCopyFeedback]);
+  }, [envCopyFeedback]);
 
   useEffect(() => {
     if (promptCopyFeedback === "idle") return undefined;
@@ -160,7 +168,7 @@ export function ApiTokenPanel({
       });
       setCreatedToken(created);
       setTokenCopyFeedback("idle");
-      setTokenPromptCopyFeedback("idle");
+      setEnvCopyFeedback("idle");
       setPromptCopyFeedback("idle");
       setName("");
       setScopePreset("read_write");
@@ -199,17 +207,17 @@ export function ApiTokenPanel({
     }
   }
 
-  async function handleCopyLlmPromptWithToken() {
+  async function handleCopyEnvSnippet() {
     if (!createdToken || typeof navigator === "undefined" || !navigator.clipboard) {
-      setTokenPromptCopyFeedback("error");
+      setEnvCopyFeedback("error");
       return;
     }
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     try {
-      await navigator.clipboard.writeText(buildLlmIntegrationPrompt(origin, createdToken.token));
-      setTokenPromptCopyFeedback("copied");
+      await navigator.clipboard.writeText(buildEnvSnippet(origin, createdToken.token));
+      setEnvCopyFeedback("copied");
     } catch {
-      setTokenPromptCopyFeedback("error");
+      setEnvCopyFeedback("error");
     }
   }
 
@@ -298,7 +306,7 @@ export function ApiTokenPanel({
                 <div>
                   <strong>새 API 토큰이 발급되었습니다: {createdToken.name}</strong>
                   <p className="api-token-panel__revealWarning">
-                    이 토큰은 지금 한 번만 표시됩니다. 창을 닫으면 다시 확인할 수 없으니 안전한 곳에 보관하세요.
+                    이 토큰은 지금 한 번만 표시됩니다. 채팅창에 직접 붙여넣지 말고 로컬 .env에 저장한 뒤 환경변수($NOTE_API_TOKEN)로 참조하세요.
                   </p>
                 </div>
                 <button
@@ -332,14 +340,14 @@ export function ApiTokenPanel({
                   type="button"
                   className="api-token-panel__action api-token-panel__action--secondary"
                   onClick={() => {
-                    void handleCopyLlmPromptWithToken();
+                    void handleCopyEnvSnippet();
                   }}
                 >
-                  {tokenPromptCopyFeedback === "copied"
-                    ? "토큰 포함 프롬프트 복사됨"
-                    : tokenPromptCopyFeedback === "error"
+                  {envCopyFeedback === "copied"
+                    ? ".env 복사됨"
+                    : envCopyFeedback === "error"
                       ? "복사 실패"
-                      : "토큰 포함 프롬프트 복사"}
+                      : ".env 복사"}
                 </button>
                 <button
                   type="button"
