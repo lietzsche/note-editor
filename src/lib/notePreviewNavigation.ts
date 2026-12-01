@@ -49,3 +49,48 @@ export function getPreviewKeyboardDirection(
   if (event.key === "ArrowRight") return "next";
   return null;
 }
+
+export type TouchPoint = {
+  x: number;
+  y: number;
+};
+
+export function resolvePreviewSwipeDirection(
+  start: TouchPoint,
+  end: TouchPoint,
+  options?: { minDistancePx?: number; maxVerticalRatio?: number }
+): "prev" | "next" | null {
+  const minDistancePx = options?.minDistancePx ?? 56;
+  const maxVerticalRatio = options?.maxVerticalRatio ?? 0.65;
+
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  const absX = Math.abs(deltaX);
+  const absY = Math.abs(deltaY);
+
+  if (absX < minDistancePx) return null;
+  if (absY > absX * maxVerticalRatio) return null;
+
+  return deltaX < 0 ? "next" : "prev";
+}
+
+export function isInsideHorizontallyScrollable(
+  target: EventTarget | null,
+  boundary: HTMLElement | null
+): boolean {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  let current: HTMLElement | null = target;
+  while (current && current !== boundary) {
+    if (current.scrollWidth > current.clientWidth + 2) {
+      const style = window.getComputedStyle(current);
+      if (style.overflowX === "auto" || style.overflowX === "scroll") {
+        return true;
+      }
+    }
+    current = current.parentElement;
+  }
+  return false;
+}

@@ -121,6 +121,7 @@ export default function NotesPage({
   const [searchContextDismissed, setSearchContextDismissed] = useState(false);
   const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
   const [accountSwitchBusy, setAccountSwitchBusy] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const startupAutoOpenHandledRef = useRef(false);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" && window.matchMedia(MOBILE_MEDIA_QUERY).matches
@@ -294,6 +295,7 @@ export default function NotesPage({
     noteReorderStatus,
     notesCacheRef,
     currentScopeKeyRef,
+    loadGroups,
     loadNotes,
     setNotesForScope,
     invalidateAllNotesCache,
@@ -994,6 +996,46 @@ export default function NotesPage({
     void handleLogout("all");
   }
 
+  async function handleRefreshNotes() {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await Promise.all([
+        loadGroups({ preferCache: false }),
+        loadNotes(selectedGroupId ?? undefined, { preferCache: false }),
+      ]);
+
+      const currentNoteId = selectedNoteIdRef.current;
+      if (currentNoteId && !hasBlockingEdits()) {
+        try {
+          const latestNote = await api.notes.get(currentNoteId);
+          if (selectedNoteIdRef.current === currentNoteId) {
+            selectedNoteUpdatedAtRef.current = latestNote.updated_at;
+            titleRef.current = latestNote.title;
+            contentRef.current = latestNote.content;
+            setSelectedNote(latestNote);
+            setTitle(latestNote.title);
+            setContent(latestNote.content);
+            updateNoteAcrossCaches(latestNote);
+          }
+        } catch (error) {
+          if (error instanceof ApiError && error.code === "NOT_FOUND") {
+            clearSelectedNoteView();
+          }
+        }
+      }
+
+      showToast({ tone: "success", message: "최신 노트를 불러왔습니다." });
+    } catch (error) {
+      showToast({
+        tone: "error",
+        message: error instanceof ApiError ? error.message : "노트를 새로고침하지 못했습니다.",
+      });
+    } finally {
+      setIsRefreshing(false);
+    }
+  }
+
   async function executePendingAction(action: PendingAction) {
     if (action.type === "select-note") {
       openNote(action.note);
@@ -1358,6 +1400,10 @@ export default function NotesPage({
         onSwitchAccount={handleSwitchAccount}
         onRequestAddAccount={handleRequestAddAccount}
         onLogoutAll={handleLogoutAll}
+        isRefreshing={isRefreshing}
+        onRefresh={() => {
+          void handleRefreshNotes();
+        }}
       />
       <AddAccountModal
         open={isAddAccountOpen}

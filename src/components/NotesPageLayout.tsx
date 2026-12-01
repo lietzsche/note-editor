@@ -25,7 +25,12 @@ import { ShareStatusPanel } from "./ShareStatusPanel";
 import { SortableGroupList } from "./SortableGroupList";
 import { SortableNoteList } from "./SortableNoteList";
 import { TRASH_NOTES_SCOPE_KEY } from "../lib/noteCache";
-import { getAdjacentNotes } from "../lib/notePreviewNavigation";
+import {
+  getAdjacentNotes,
+  isInsideHorizontallyScrollable,
+  resolvePreviewSwipeDirection,
+  type TouchPoint,
+} from "../lib/notePreviewNavigation";
 import type { MarkdownFormatType } from "../lib/markdownFormat";
 import ThemeToggle from "./ThemeToggle";
 import "../styles/slim-sidebar.css";
@@ -157,6 +162,8 @@ type Props = {
   onSwitchAccount?: (userId: string) => void;
   onRequestAddAccount?: () => void;
   onLogoutAll?: () => void;
+  isRefreshing?: boolean;
+  onRefresh?: () => void;
 };
 
 export function NotesPageLayout({
@@ -261,6 +268,8 @@ export function NotesPageLayout({
   onSwitchAccount,
   onRequestAddAccount,
   onLogoutAll,
+  isRefreshing = false,
+  onRefresh,
 }: Props) {
   const [contentMatchIndex, setContentMatchIndex] = useState(0);
   const [confirmingEditorPermanentDelete, setConfirmingEditorPermanentDelete] = useState(false);
@@ -286,6 +295,7 @@ export function NotesPageLayout({
   }, [accountMenuOpen]);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const previewTouchStartRef = useRef<TouchPoint | null>(null);
   const adjacentNotes = getAdjacentNotes(notes, selectedNote?.id ?? null);
   const isSelectedNoteReadOnly = selectedNote?.deleted_at != null;
   const isEditorSearchActive = Boolean(selectedNote && searchQuery.trim());
@@ -753,17 +763,31 @@ export function NotesPageLayout({
               </span>
               <span style={styles.reorderHint}>{noteListStatusLabel}</span>
             </div>
-            {!isTrashView && (
-              <button
-                type="button"
-                style={styles.noteListIconButton}
-                onClick={onCreateNote}
-                aria-label="새 노트 만들기"
-                title="새 노트 만들기"
-              >
-                <NewNoteIcon />
-              </button>
-            )}
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+              {onRefresh && (
+                <button
+                  type="button"
+                  style={isMobile ? styles.mobileHeaderIconButton : styles.panelHeaderIconButton}
+                  onClick={onRefresh}
+                  disabled={isRefreshing}
+                  aria-label="노트 새로고침"
+                  title="노트 새로고침"
+                >
+                  <RefreshIcon spinning={isRefreshing} />
+                </button>
+              )}
+              {!isTrashView && (
+                <button
+                  type="button"
+                  style={styles.noteListIconButton}
+                  onClick={onCreateNote}
+                  aria-label="새 노트 만들기"
+                  title="새 노트 만들기"
+                >
+                  <NewNoteIcon />
+                </button>
+              )}
+            </div>
           </div>
           {!isTrashView && (
             <div style={styles.noteSearchRow}>
@@ -1270,6 +1294,8 @@ export function NotesPageLayout({
                       }
                       : null
                   }
+                  onRefresh={onRefresh}
+                  refreshing={isRefreshing}
                 />
               )}
               {editorMode === "preview" ? (
@@ -1277,8 +1303,50 @@ export function NotesPageLayout({
                   ref={previewContainerRef}
                   style={{
                     ...styles.markdownPreviewContainer,
-                    ...(isMobile ? styles.markdownPreviewContainerMobile : {}),
+                    ...(isMobile ? { ...styles.markdownPreviewContainerMobile, touchAction: "pan-y" } : {}),
                   }}
+                  onTouchStart={
+                    isMobile && adjacentNotes.totalCount > 1
+                      ? (event) => {
+                        if (event.touches.length !== 1) {
+                          previewTouchStartRef.current = null;
+                          return;
+                        }
+                        if (isInsideHorizontallyScrollable(event.target, previewContainerRef.current)) {
+                          previewTouchStartRef.current = null;
+                          return;
+                        }
+                        const touch = event.touches[0];
+                        previewTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+                      }
+                      : undefined
+                  }
+                  onTouchEnd={
+                    isMobile && adjacentNotes.totalCount > 1
+                      ? (event) => {
+                        const start = previewTouchStartRef.current;
+                        previewTouchStartRef.current = null;
+                        if (!start || event.changedTouches.length !== 1) return;
+                        const touch = event.changedTouches[0];
+                        const direction = resolvePreviewSwipeDirection(start, {
+                          x: touch.clientX,
+                          y: touch.clientY,
+                        });
+                        if (direction === "next" && adjacentNotes.nextNote) {
+                          onSelectNote(adjacentNotes.nextNote);
+                        } else if (direction === "prev" && adjacentNotes.prevNote) {
+                          onSelectNote(adjacentNotes.prevNote);
+                        }
+                      }
+                      : undefined
+                  }
+                  onTouchCancel={
+                    isMobile && adjacentNotes.totalCount > 1
+                      ? () => {
+                        previewTouchStartRef.current = null;
+                      }
+                      : undefined
+                  }
                 >
                   <MarkdownPreview
                     content={content}
@@ -1944,6 +2012,27 @@ function SidebarExpandIcon() {
       <rect width="18" height="18" x="3" y="3" rx="2" />
       <path d="M9 3v18" />
       <path d="m13 15 3-3-3-3" />
+    </svg>
+  );
+}
+
+function RefreshIcon({ spinning = false }: { spinning?: boolean }) {
+  return (
+    <svg
+      className={spinning ? "note-refresh-icon--spinning" : undefined}
+      aria-hidden="true"
+      focusable="false"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <polyline points="21 3 21 9 15 9" />
     </svg>
   );
 }

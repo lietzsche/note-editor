@@ -4,9 +4,13 @@ import type { Note } from "../src/lib/api";
 import {
   getAdjacentNotes,
   getPreviewKeyboardDirection,
+  resolvePreviewSwipeDirection,
 } from "../src/lib/notePreviewNavigation";
 import { PreviewChapterNav } from "../src/components/PreviewChapterNav";
 import { EditorMarkdownToolbar } from "../src/components/EditorMarkdownToolbar";
+import { NotesPageLayout } from "../src/components/NotesPageLayout";
+import { styles } from "../src/pages/notesPageStyles";
+import type { ComponentProps } from "react";
 
 function makeNote(id: string, title: string, sortOrder: number): Note {
   return {
@@ -100,6 +104,17 @@ describe("notePreviewNavigation helpers", () => {
       })
     ).toBeNull();
   });
+
+  it("resolves horizontal swipe gestures to next/prev while ignoring short or vertical drags", () => {
+    // 왼쪽으로 밀기 -> 다음편
+    expect(resolvePreviewSwipeDirection({ x: 240, y: 300 }, { x: 140, y: 310 })).toBe("next");
+    // 오른쪽으로 밀기 -> 이전편
+    expect(resolvePreviewSwipeDirection({ x: 100, y: 300 }, { x: 200, y: 295 })).toBe("prev");
+    // 짧은 드래그 -> 무시
+    expect(resolvePreviewSwipeDirection({ x: 100, y: 300 }, { x: 130, y: 300 })).toBeNull();
+    // 세로 스크롤(대각선 포함) -> 무시
+    expect(resolvePreviewSwipeDirection({ x: 200, y: 200 }, { x: 120, y: 320 })).toBeNull();
+  });
 });
 
 describe("PreviewChapterNav", () => {
@@ -167,13 +182,15 @@ describe("PreviewChapterNav", () => {
   });
 });
 
-describe("EditorMarkdownToolbar preview navigation", () => {
-  it("renders compact previous/next buttons and position counter in preview mode", () => {
+describe("EditorMarkdownToolbar preview navigation & refresh", () => {
+  it("renders compact previous/next buttons, position counter, and refresh button on desktop", () => {
     const html = renderToStaticMarkup(
       <EditorMarkdownToolbar
         onApplyFormat={() => {}}
+        isMobile={false}
         editorMode="preview"
         onEditorModeChange={() => {}}
+        onRefresh={() => {}}
         previewNav={{
           currentIndex: 0,
           totalCount: 3,
@@ -190,7 +207,120 @@ describe("EditorMarkdownToolbar preview navigation", () => {
     expect(html).toContain("← 이전편");
     expect(html).toContain("1 / 3");
     expect(html).toContain("다음편 →");
-    expect(html).toContain('aria-label="이전편"');
-    expect(html).toContain('aria-label="다음편"');
+    expect(html).toContain('aria-label="미리보기 새로고침"');
+  });
+
+  it("replaces top previous/next buttons with swipe hint on mobile while keeping refresh button", () => {
+    const html = renderToStaticMarkup(
+      <EditorMarkdownToolbar
+        onApplyFormat={() => {}}
+        isMobile
+        editorMode="preview"
+        onEditorModeChange={() => {}}
+        onRefresh={() => {}}
+        previewNav={{
+          currentIndex: 1,
+          totalCount: 3,
+          hasPrev: true,
+          hasNext: true,
+          prevTitle: "1화. 시작",
+          nextTitle: "3화. 결말",
+          onPrev: () => {},
+          onNext: () => {},
+        }}
+      />
+    );
+
+    expect(html).toContain("2 / 3");
+    expect(html).toContain("좌우 스와이프");
+    expect(html).not.toContain('aria-label="이전편"');
+    expect(html).not.toContain('aria-label="다음편"');
+    expect(html).toContain('aria-label="미리보기 새로고침"');
+  });
+});
+
+describe("Sidebar refresh button", () => {
+  it("renders a refresh button in the sidebar note list header when onRefresh is provided", () => {
+    const noop = () => {};
+    const layoutProps: ComponentProps<typeof NotesPageLayout> = {
+      styles,
+      isMobile: false,
+      mobilePanel: "notes",
+      setMobilePanel: noop,
+      showGroupsPanel: true,
+      showNotesPanel: true,
+      showEditorPanel: true,
+      username: "tester",
+      groups: [],
+      selectedGroupId: null,
+      isTrashView: false,
+      currentGroupLabel: "전체 노트",
+      defaultGroupId: null,
+      defaultGroupName: "미분류",
+      groupListStatusLabel: "",
+      noteListStatusLabel: "",
+      notes: [],
+      totalNotesCount: 0,
+      notesLoadState: "ready",
+      selectedNote: null,
+      searchQuery: "",
+      selectedNoteGroupValue: "",
+      title: "",
+      content: "",
+      saveLabel: "저장됨",
+      saveStatus: "saved",
+      selectedNoteDeletedAtLabel: null,
+      charCount: 0,
+      countStatus: "count-ready",
+      newGroupName: "",
+      groupReorderBusy: false,
+      noteReorderBusy: false,
+      dialogMode: null,
+      dialogTitle: "",
+      dialogDescription: "",
+      primaryDialogLabel: "",
+      isConflictDialog: false,
+      conflictNote: null,
+      hasPendingAction: false,
+      perfDebugEnabled: false,
+      perfSamples: [],
+      onLogout: noop,
+      onOpenGuide: noop,
+      onOpenAccountSecurity: noop,
+      onSelectGroup: noop,
+      onRenameGroup: noop,
+      onDeleteGroup: noop,
+      onReorderGroups: noop,
+      onCreateGroup: noop,
+      onNewGroupNameChange: noop,
+      onCreateNote: noop,
+      onSearchQueryChange: noop,
+      onClearSearch: noop,
+      onSelectNote: noop,
+      onDeleteNote: noop,
+      onRestoreNote: noop,
+      onPermanentDeleteNote: noop,
+      onMoveNoteGroup: noop,
+      onReorderNotes: noop,
+      onTitleChange: noop,
+      onContentChange: noop,
+      onMoveSelectedNoteGroup: noop,
+      onRetrySave: noop,
+      onOpenConflictDialog: noop,
+      onCopy: noop,
+      onDialogPrimaryAction: noop,
+      onDialogDiscardAction: noop,
+      onDialogCancelAction: noop,
+      shareInfo: null,
+      shareLoading: false,
+      shareError: null,
+      onShareToggle: noop,
+      zenMode: false,
+      onToggleZenMode: noop,
+      onRefresh: noop,
+    };
+
+    const html = renderToStaticMarkup(<NotesPageLayout {...layoutProps} />);
+    expect(html).toContain('aria-label="노트 새로고침"');
   });
 });

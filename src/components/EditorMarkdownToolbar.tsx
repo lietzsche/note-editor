@@ -20,6 +20,8 @@ export interface EditorMarkdownToolbarProps {
   onEditorModeChange?: (mode: "edit" | "preview") => void;
   readOnly?: boolean;
   previewNav?: PreviewToolbarNav | null;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }
 
 interface ToolbarAction {
@@ -132,6 +134,8 @@ export function EditorMarkdownToolbar({
   onEditorModeChange,
   readOnly = false,
   previewNav = null,
+  onRefresh,
+  refreshing = false,
 }: EditorMarkdownToolbarProps): React.JSX.Element {
   const showFormatButtons = !readOnly && editorMode === "edit";
   const showPreviewNav = editorMode === "preview" && previewNav && previewNav.totalCount > 1 && previewNav.currentIndex >= 0;
@@ -231,42 +235,54 @@ export function EditorMarkdownToolbar({
             );
           })
         ) : showPreviewNav ? (
-          <div className="preview-toolbar-nav" role="group" aria-label="이전편 및 다음편 이동">
-            <button
-              type="button"
-              className="preview-toolbar-nav__btn"
-              disabled={!previewNav.hasPrev}
-              onClick={previewNav.onPrev}
-              title={
-                previewNav.hasPrev
-                  ? `이전편: ${previewNav.prevTitle || "제목 없음"} (Alt + ←)`
-                  : "첫 번째 글입니다"
-              }
-              aria-label="이전편"
-            >
-              ← 이전편
-            </button>
-            <span
-              className="preview-toolbar-nav__count"
+          isMobile ? (
+            <div
+              className="preview-toolbar-swipe-hint"
               aria-label={`전체 ${previewNav.totalCount}편 중 ${previewNav.currentIndex + 1}번째`}
             >
-              {previewNav.currentIndex + 1} / {previewNav.totalCount}
-            </span>
-            <button
-              type="button"
-              className="preview-toolbar-nav__btn"
-              disabled={!previewNav.hasNext}
-              onClick={previewNav.onNext}
-              title={
-                previewNav.hasNext
-                  ? `다음편: ${previewNav.nextTitle || "제목 없음"} (Alt + →)`
-                  : "마지막 글입니다"
-              }
-              aria-label="다음편"
-            >
-              다음편 →
-            </button>
-          </div>
+              <span className="preview-toolbar-nav__count">
+                {previewNav.currentIndex + 1} / {previewNav.totalCount}
+              </span>
+              <span className="preview-toolbar-swipe-hint__label">좌우 스와이프</span>
+            </div>
+          ) : (
+            <div className="preview-toolbar-nav" role="group" aria-label="이전편 및 다음편 이동">
+              <button
+                type="button"
+                className="preview-toolbar-nav__btn"
+                disabled={!previewNav.hasPrev}
+                onClick={previewNav.onPrev}
+                title={
+                  previewNav.hasPrev
+                    ? `이전편: ${previewNav.prevTitle || "제목 없음"} (Alt + ←)`
+                    : "첫 번째 글입니다"
+                }
+                aria-label="이전편"
+              >
+                ← 이전편
+              </button>
+              <span
+                className="preview-toolbar-nav__count"
+                aria-label={`전체 ${previewNav.totalCount}편 중 ${previewNav.currentIndex + 1}번째`}
+              >
+                {previewNav.currentIndex + 1} / {previewNav.totalCount}
+              </span>
+              <button
+                type="button"
+                className="preview-toolbar-nav__btn"
+                disabled={!previewNav.hasNext}
+                onClick={previewNav.onNext}
+                title={
+                  previewNav.hasNext
+                    ? `다음편: ${previewNav.nextTitle || "제목 없음"} (Alt + →)`
+                    : "마지막 글입니다"
+                }
+                aria-label="다음편"
+              >
+                다음편 →
+              </button>
+            </div>
+          )
         ) : (
           <span
             style={{
@@ -280,50 +296,79 @@ export function EditorMarkdownToolbar({
         )}
       </div>
 
-      {onEditorModeChange && (
-        <div
-          role="group"
-          aria-label="편집기 보기 모드"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            padding: "2px",
-            borderRadius: "var(--radius-sm, 8px)",
-            border: "1px solid var(--color-border-subtle)",
-            background: "var(--app-control-bg)",
-            flexShrink: 0,
-          }}
-        >
-          {(["edit", "preview"] as const).map((mode) => {
-            const active = editorMode === mode;
-            const label = mode === "edit" ? (readOnly ? "원문" : "편집") : "미리보기";
-            return (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={active}
-                title={`${label} (Alt+P)`}
-                onClick={() => onEditorModeChange(mode)}
-                style={{
-                  height: isMobile ? "30px" : "26px",
-                  padding: isMobile ? "0 10px" : "0 10px",
-                  borderRadius: "6px",
-                  border: "none",
-                  background: active ? "var(--color-bg-emphasis)" : "transparent",
-                  color: active ? "var(--color-text-inverse)" : "var(--color-text-secondary)",
-                  fontSize: "12px",
-                  fontWeight: active ? 700 : 500,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  transition: "background 0.15s ease, color 0.15s ease",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+        {editorMode === "preview" && onRefresh && (
+          <button
+            type="button"
+            className="preview-refresh-btn"
+            onClick={onRefresh}
+            disabled={refreshing}
+            aria-label="미리보기 새로고침"
+            title="최신 내용 새로고침"
+          >
+            <svg
+              className={refreshing ? "note-refresh-icon--spinning" : undefined}
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
+        )}
+
+        {onEditorModeChange && (
+          <div
+            role="group"
+            aria-label="편집기 보기 모드"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "2px",
+              borderRadius: "var(--radius-sm, 8px)",
+              border: "1px solid var(--color-border-subtle)",
+              background: "var(--app-control-bg)",
+              flexShrink: 0,
+            }}
+          >
+            {(["edit", "preview"] as const).map((mode) => {
+              const active = editorMode === mode;
+              const label = mode === "edit" ? (readOnly ? "원문" : "편집") : "미리보기";
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
+                  title={`${label} (Alt+P)`}
+                  onClick={() => onEditorModeChange(mode)}
+                  style={{
+                    height: isMobile ? "30px" : "26px",
+                    padding: isMobile ? "0 10px" : "0 10px",
+                    borderRadius: "6px",
+                    border: "none",
+                    background: active ? "var(--color-bg-emphasis)" : "transparent",
+                    color: active ? "var(--color-text-inverse)" : "var(--color-text-secondary)",
+                    fontSize: "12px",
+                    fontWeight: active ? 700 : 500,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    transition: "background 0.15s ease, color 0.15s ease",
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
