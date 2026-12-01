@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "../src/lib/api";
-import { getNextNotesAfterMove } from "../src/pages/useNoteActions";
+import { getNextNotesAfterMove, normalizeLogoutScope } from "../src/pages/useNoteActions";
 
 function createNote(id: string, groupId: string | null): Note {
   return {
@@ -41,5 +41,15 @@ describe("FEATURE note actions helpers", () => {
 
     expect(nextNotes[0].title).toBe("updated");
     expect(nextNotes[1].id).toBe("n2");
+  });
+
+  it("normalizes logout scope and ignores non-string values such as click events", () => {
+    const circularEvent: Record<string, unknown> = { type: "click" };
+    circularEvent.self = circularEvent;
+
+    expect(normalizeLogoutScope("all")).toBe("all");
+    expect(normalizeLogoutScope("current")).toBeUndefined();
+    expect(normalizeLogoutScope(undefined)).toBeUndefined();
+    expect(normalizeLogoutScope(circularEvent)).toBeUndefined();
   });
 });

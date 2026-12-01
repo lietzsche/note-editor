@@ -1177,7 +1177,9 @@ export default function NotesPage({
         searchContextVisible={!searchContextDismissed}
         showAdminConsoleButton={isAdminUser}
         passwordChangeRequired={passwordChangeRequired}
-        onLogout={handleLogout}
+        onLogout={() => {
+          void handleLogout();
+        }}
         onOpenGuide={handleOpenGuide}
         onOpenApiTokens={() => setIsApiTokenPanelOpen(true)}
         onOpenAccountSecurity={openAccountSecurity}

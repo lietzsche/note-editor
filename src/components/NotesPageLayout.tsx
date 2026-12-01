@@ -440,32 +440,43 @@ export function NotesPageLayout({
 
     </>
   );
+  const closeAccountMenu = () => {
+    if (accountDetailsRef.current) {
+      accountDetailsRef.current.open = false;
+      setAccountMenuOpen(false);
+    }
+  };
   const accountControls = (
-    <div style={{ ...styles.sidebarFooter, ...(!isMobile ? { padding: "8px 0 0" } : {}) }}>
+    <div
+      style={
+        !isMobile
+          ? {
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "stretch",
+            gap: "6px",
+            padding: "8px 0 0",
+            minWidth: 0,
+            width: "100%",
+          }
+          : styles.sidebarFooter
+      }
+    >
       {onSwitchAccount && onRequestAddAccount ? (
         <AccountSwitcherSection
           username={username}
           accounts={accounts}
           busy={accountSwitchBusy}
           onSwitchAccount={(userId) => {
-            if (accountDetailsRef.current) {
-              accountDetailsRef.current.open = false;
-              setAccountMenuOpen(false);
-            }
+            closeAccountMenu();
             onSwitchAccount(userId);
           }}
           onRequestAddAccount={() => {
-            if (accountDetailsRef.current) {
-              accountDetailsRef.current.open = false;
-              setAccountMenuOpen(false);
-            }
+            closeAccountMenu();
             onRequestAddAccount();
           }}
           onLogoutAll={onLogoutAll ? () => {
-            if (accountDetailsRef.current) {
-              accountDetailsRef.current.open = false;
-              setAccountMenuOpen(false);
-            }
+            closeAccountMenu();
             onLogoutAll();
           } : undefined}
         />
@@ -474,73 +485,151 @@ export function NotesPageLayout({
           <strong style={styles.userInfoName} title={`@${username}`}>@{username}</strong>
         </div>
       )}
-      <div style={styles.sidebarFooterActions}>
-        {!isMobile && onAutoFocusEnabledChange && (
-          <label className="auto-focus-setting" title="본문 입력 시 자동으로 집중 화면으로 전환">
-            <input
-              type="checkbox"
-              checked={autoFocusEnabled}
-              onChange={(event) => onAutoFocusEnabledChange(event.target.checked)}
-            />
-            자동 집중
-          </label>
-        )}
-        {onOpenGuide && (
+      {!isMobile ? (
+        <div className="slim-sidebar__account-controls">
+          {onAutoFocusEnabledChange && (
+            <label
+              className="slim-sidebar__pref-row"
+              title="본문 입력 시 자동으로 집중 화면으로 전환"
+            >
+              <input
+                type="checkbox"
+                checked={autoFocusEnabled}
+                onChange={(event) => onAutoFocusEnabledChange(event.target.checked)}
+              />
+              <span>자동 집중</span>
+            </label>
+          )}
+          <div className="slim-sidebar__action-grid">
+            {onOpenGuide && (
+              <button
+                type="button"
+                className="slim-sidebar__action-btn"
+                onClick={() => {
+                  closeAccountMenu();
+                  onOpenGuide();
+                }}
+                aria-label="사용 가이드"
+                title="사용 가이드"
+              >
+                가이드
+              </button>
+            )}
+            {onOpenApiTokens && (
+              <button
+                type="button"
+                className="slim-sidebar__action-btn"
+                onClick={() => {
+                  closeAccountMenu();
+                  onOpenApiTokens();
+                }}
+                aria-label="API 토큰 관리"
+                title="API 토큰 관리"
+              >
+                API
+              </button>
+            )}
+            <button
+              type="button"
+              className={`slim-sidebar__action-btn${passwordChangeRequired ? " slim-sidebar__action-btn--alert" : ""}`}
+              onClick={() => {
+                closeAccountMenu();
+                onOpenAccountSecurity();
+              }}
+              aria-label={passwordChangeRequired ? "보안 설정 필요" : "계정 보안"}
+              title={passwordChangeRequired ? "보안 설정 필요" : "계정 보안"}
+            >
+              보안
+            </button>
+            {showAdminConsoleButton && onOpenAdminConsole && (
+              <button
+                type="button"
+                className="slim-sidebar__action-btn slim-sidebar__action-btn--admin"
+                onClick={() => {
+                  closeAccountMenu();
+                  onOpenAdminConsole();
+                }}
+                aria-label="운영 패널 열기"
+                title="운영 패널 열기"
+              >
+                운영
+              </button>
+            )}
+          </div>
+          <div className="slim-sidebar__logout-row">
+            <button
+              type="button"
+              className="slim-sidebar__logout-btn"
+              onClick={() => {
+                closeAccountMenu();
+                onLogout();
+              }}
+              title="로그아웃"
+              aria-label="로그아웃"
+            >
+              로그아웃
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={styles.sidebarFooterActions}>
+          {onOpenGuide && (
+            <button
+              type="button"
+              style={styles.mobileHeaderIconButton}
+              onClick={onOpenGuide}
+              aria-label="사용 가이드"
+              title="사용 가이드"
+            >
+              <GuideIcon />
+            </button>
+          )}
+          {onOpenApiTokens && (
+            <button
+              type="button"
+              style={styles.mobileHeaderIconButton}
+              onClick={onOpenApiTokens}
+              aria-label="API 토큰 관리"
+              title="API 토큰 관리"
+            >
+              <ApiKeyIcon />
+            </button>
+          )}
           <button
             type="button"
-            style={isMobile ? styles.mobileHeaderIconButton : styles.footerActionBtn}
-            onClick={onOpenGuide}
-            aria-label="사용 가이드"
-            title="사용 가이드"
+            style={{
+              ...styles.accountIconButton,
+              ...(passwordChangeRequired ? styles.accountBtnAlert : {}),
+            }}
+            onClick={onOpenAccountSecurity}
+            aria-label={passwordChangeRequired ? "보안 설정 필요" : "계정 보안"}
+            title={passwordChangeRequired ? "보안 설정 필요" : "계정 보안"}
           >
-            {isMobile ? <GuideIcon /> : "가이드"}
+            <SecurityIcon alert={passwordChangeRequired} />
           </button>
-        )}
-        {onOpenApiTokens && (
+          {showAdminConsoleButton && onOpenAdminConsole && (
+            <button
+              type="button"
+              style={styles.mobileHeaderIconButton}
+              onClick={onOpenAdminConsole}
+              aria-label="운영 패널 열기"
+              title="운영 패널 열기"
+            >
+              <AdminIcon />
+            </button>
+          )}
+          <span style={styles.footerDivider} aria-hidden="true" />
           <button
             type="button"
-            style={isMobile ? styles.mobileHeaderIconButton : styles.footerActionBtn}
-            onClick={onOpenApiTokens}
-            aria-label="API 토큰 관리"
-            title="API 토큰 관리"
+            style={styles.mobileLogoutIconButton}
+            onClick={() => onLogout()}
+            title="로그아웃"
+            aria-label="로그아웃"
           >
-            {isMobile ? <ApiKeyIcon /> : "API"}
+            <LogoutIcon />
           </button>
-        )}
-        <button
-          type="button"
-          style={{
-            ...(isMobile ? styles.accountIconButton : styles.footerActionBtn),
-            ...(passwordChangeRequired ? styles.accountBtnAlert : {}),
-          }}
-          onClick={onOpenAccountSecurity}
-          aria-label={passwordChangeRequired ? "보안 설정 필요" : "계정 보안"}
-          title={passwordChangeRequired ? "보안 설정 필요" : "계정 보안"}
-        >
-          {isMobile ? <SecurityIcon alert={passwordChangeRequired} /> : "보안"}
-        </button>
-        {showAdminConsoleButton && onOpenAdminConsole && (
-          <button
-            type="button"
-            style={isMobile ? styles.mobileHeaderIconButton : styles.adminBtn}
-            onClick={onOpenAdminConsole}
-            aria-label="운영 패널 열기"
-            title="운영 패널 열기"
-          >
-            {isMobile ? <AdminIcon /> : "운영"}
-          </button>
-        )}
-        <span style={styles.footerDivider} aria-hidden="true" />
-        <button
-          type="button"
-          style={isMobile ? styles.mobileLogoutIconButton : styles.footerLogoutBtn}
-          onClick={onLogout}
-          title="로그아웃"
-          aria-label="로그아웃"
-        >
-          {isMobile ? <LogoutIcon /> : "로그아웃"}
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 

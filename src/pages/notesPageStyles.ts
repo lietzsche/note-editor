@@ -81,7 +81,8 @@ export const styles: Record<string, CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: "4px",
-    flexShrink: 0,
+    minWidth: 0,
+    maxWidth: "100%",
     flexWrap: "wrap",
   },
   footerActionBtn: {
@@ -232,6 +233,7 @@ export const styles: Record<string, CSSProperties> = {
   },
   groupSection: {
     flex: 1,
+    overflowX: "hidden",
     overflowY: "auto",
     padding: "8px",
     minHeight: 0,
@@ -328,6 +330,7 @@ export const styles: Record<string, CSSProperties> = {
   noteListBody: {
     flex: 1,
     minHeight: 0,
+    overflowX: "hidden",
     overflowY: "auto",
   },
   noteListMeta: {

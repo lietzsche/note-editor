@@ -91,6 +91,7 @@
 
 .slim-sidebar__group-controls {
   max-height: 40vh;
+  overflow-x: hidden;
   overflow-y: auto;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -124,6 +125,7 @@
   z-index: 5;
   padding: 12px;
   max-height: 60vh;
+  overflow-x: hidden;
   overflow-y: auto;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -131,8 +133,119 @@
   box-shadow: var(--shadow-md);
 }
 
+.slim-sidebar__account-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--color-border-subtle);
+  min-width: 0;
+}
+
+.slim-sidebar__pref-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--app-control-bg);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.slim-sidebar__pref-row input {
+  margin: 0;
+  accent-color: var(--color-brand-primary);
+}
+
+.slim-sidebar__action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.slim-sidebar__action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--app-control-bg);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.slim-sidebar__action-btn:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-default);
+}
+
+.slim-sidebar__action-btn--alert {
+  border-color: color-mix(in srgb, var(--color-danger) 28%, var(--color-border-subtle));
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--app-control-bg));
+  color: var(--color-danger);
+}
+
+.slim-sidebar__action-btn--admin {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--color-brand-primary), var(--color-brand-primary-hover));
+  color: var(--color-brand-contrast);
+}
+
+.slim-sidebar__action-btn--admin:hover {
+  color: var(--color-brand-contrast);
+  opacity: 0.94;
+}
+
+.slim-sidebar__logout-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.slim-sidebar__logout-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.slim-sidebar__logout-btn:hover {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 22%, transparent);
+}
+
 .slim-sidebar summary:focus-visible,
-.slim-sidebar__group-select:focus-visible {
+.slim-sidebar__group-select:focus-visible,
+.slim-sidebar__action-btn:focus-visible,
+.slim-sidebar__logout-btn:focus-visible {
   outline: 2px solid var(--color-brand-primary);
   outline-offset: 2px;
 }

@@ -41,6 +41,8 @@ describe("slim desktop sidebar", () => {
     expect(html).toContain('aria-label="새 그룹 이름"');
     expect(html).toContain('aria-label="새 노트 만들기"');
     expect(html).toContain("slim-sidebar__account-popover");
+    expect(html).toContain("slim-sidebar__action-grid");
+    expect(html).toContain("slim-sidebar__logout-btn");
     expect(html).toContain('aria-label="계정 보안"');
     expect(html).toContain('aria-label="로그아웃"');
   });

@@ -5,6 +5,10 @@ import { sortNotesByOrder } from "../lib/noteCollections";
 import type { PendingAction } from "../lib/notesPageTransitions";
 import { getErrorMessage, showToast } from "../lib/toastStore";
 
+export function normalizeLogoutScope(scope: unknown): "all" | undefined {
+  return scope === "all" ? "all" : undefined;
+}
+
 type ShareInfo = {
   share_token: string | null;
   is_active: boolean;
@@ -273,16 +277,18 @@ export function useNoteActions({
   }, [selectedNote, shareLoading, shareInfo, setShareError, setShareInfo, setShareLoading]);
 
   const logoutImmediately = useCallback(async (scope?: "current" | "all") => {
-    const nextSession = await api.auth.logout(scope);
+    const normalizedScope = normalizeLogoutScope(scope);
+    const nextSession = await api.auth.logout(normalizedScope);
     onLogout(nextSession);
   }, [onLogout]);
 
   const handleLogout = useCallback(async (scope?: "current" | "all") => {
+    const normalizedScope = normalizeLogoutScope(scope);
     if (hasBlockingEdits()) {
-      openTransitionDialog({ type: "logout", scope });
+      openTransitionDialog({ type: "logout", scope: normalizedScope });
       return;
     }
-    await logoutImmediately(scope);
+    await logoutImmediately(normalizedScope);
   }, [hasBlockingEdits, logoutImmediately, openTransitionDialog]);
 
   const handleCreateGroup = useCallback(async (e: React.FormEvent) => {
