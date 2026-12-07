@@ -112,7 +112,7 @@ export function NoteRowMenu({
             <>
               <button role="menuitem" type="button" tabIndex={-1}
                 onClick={(event) => { close(event.detail === 0); onToggleStartupNote(); }}>
-                {isStartupNote ? "시작 노트 해제" : "시작 노트로 설정"}
+                {isStartupNote ? "고정 노트 해제" : "고정 노트로 설정"}
               </button>
               <div role="separator" className="note-row-menu__divider" />
             </>

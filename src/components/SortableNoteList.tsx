@@ -200,8 +200,8 @@ function SortableNoteRow({
               {renderHighlightedText(note.title || "(제목 없음)", searchQuery)}
             </span>
             {mode === "active" && isStartupNote && (
-              <span className="startup-note-badge" title="로그인 시 자동으로 열리는 시작 노트">
-                시작
+              <span className="startup-note-badge" title="어디서든 한 번에 이동할 수 있는 고정 노트">
+                고정
               </span>
             )}
           </div>

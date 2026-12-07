@@ -26,7 +26,6 @@ function createLayoutProps(
     username: "personal",
     accounts: [{ userId: "u1", username: "personal", isActive: true }],
     startupNoteId: null,
-    startupGroupId: null,
     groups: [
       { id: "g-default", name: "미분류", position: 0 },
       { id: "g-novel", name: "소설", position: 1 },
@@ -69,7 +68,6 @@ function createLayoutProps(
     onSelectGroup: noop,
     onRenameGroup: noop,
     onDeleteGroup: noop,
-    onToggleStartupGroup: noop,
     onReorderGroups: noop,
     onCreateGroup: noop,
     onNewGroupNameChange: noop,

@@ -1,5 +1,5 @@
 import type { Note } from "./api";
-import type { SaveStatus } from "../pages/notesPageDerivations";
+import type { LoadState, SaveStatus } from "../pages/notesPageDerivations";
 import { TRASH_NOTES_SCOPE_KEY } from "./noteCache";
 
 export type PendingAction =
@@ -47,6 +47,17 @@ export function shouldClearSelectedNoteOnGroupSelection(
     return true;
   }
   return Boolean(groupId !== null && selectedNote.group_id !== groupId);
+}
+
+export function shouldClearSelectedNoteWhenMissingFromGroup(args: {
+  selectedNote: Note | null;
+  selectedGroupId: string | null;
+  notes: Note[];
+  notesLoadState: LoadState;
+}) {
+  if (!args.selectedNote || args.selectedGroupId === null) return false;
+  if (args.notesLoadState !== "ready") return false;
+  return !args.notes.some((note) => note.id === args.selectedNote!.id);
 }
 
 export function getNextMobilePanelAfterGroupSelection(isMobile: boolean) {

@@ -102,10 +102,10 @@ export default function App() {
             auth === "authenticated" && currentUser ? (
               <NotesPage
                 key={currentUser.userId || currentUser.username}
+                accountKey={currentUser.userId || currentUser.username}
                 username={currentUser.username}
                 accounts={currentUser.accounts ?? []}
                 startupNoteId={currentUser.startupNoteId ?? null}
-                startupGroupId={currentUser.startupGroupId ?? null}
                 passwordChangeRequired={currentUser.passwordChangeRequired}
                 onSessionChange={(nextSession) => {
                   setCurrentUser(nextSession);
@@ -117,16 +117,6 @@ export default function App() {
                       ? {
                         ...prev,
                         startupNoteId,
-                      }
-                      : prev
-                  ));
-                }}
-                onStartupGroupIdChange={(startupGroupId) => {
-                  setCurrentUser((prev) => (
-                    prev
-                      ? {
-                        ...prev,
-                        startupGroupId,
                       }
                       : prev
                   ));

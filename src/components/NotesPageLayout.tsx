@@ -159,8 +159,7 @@ type Props = {
   accountSwitchBusy?: boolean;
   startupNoteId?: string | null;
   onToggleStartupNote?: (noteId: string) => void;
-  startupGroupId?: string | null;
-  onToggleStartupGroup?: (groupId: string) => void;
+  onOpenPinnedNote?: () => void;
   defaultPreviewEnabled?: boolean;
   onDefaultPreviewEnabledChange?: (enabled: boolean) => void;
   onSwitchAccount?: (userId: string) => void;
@@ -269,8 +268,7 @@ export function NotesPageLayout({
   accountSwitchBusy = false,
   startupNoteId = null,
   onToggleStartupNote,
-  startupGroupId = null,
-  onToggleStartupGroup,
+  onOpenPinnedNote,
   defaultPreviewEnabled = true,
   onDefaultPreviewEnabledChange,
   onSwitchAccount,
@@ -445,14 +443,12 @@ export function NotesPageLayout({
         <SortableGroupList
           groups={groups}
           selectedGroupId={selectedGroupId}
-          startupGroupId={startupGroupId}
           defaultGroupName={defaultGroupName}
           isMobile={isMobile}
           disabled={groupReorderBusy}
           onSelectGroup={onSelectGroup}
           onRenameGroup={onRenameGroup}
           onDeleteGroup={onDeleteGroup}
-          onToggleStartupGroup={onToggleStartupGroup}
           onReorder={onReorderGroups}
         />
       </div>
@@ -802,6 +798,20 @@ export function NotesPageLayout({
               <span style={styles.reorderHint}>{noteListStatusLabel}</span>
             </div>
             <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+              {startupNoteId && onOpenPinnedNote && (
+                <button
+                  type="button"
+                  style={{
+                    ...(isMobile ? styles.mobileHeaderIconButton : styles.panelHeaderIconButton),
+                    ...(selectedNote?.id === startupNoteId ? styles.zenModeToggleBtnActive : {}),
+                  }}
+                  onClick={onOpenPinnedNote}
+                  aria-label="고정 노트로 이동"
+                  title="고정 노트로 바로 이동"
+                >
+                  <StartupPinIcon active />
+                </button>
+              )}
               {onRefresh && (
                 <button
                   type="button"
@@ -1125,17 +1135,17 @@ export function NotesPageLayout({
                         aria-pressed={startupNoteId === selectedNote.id}
                         aria-label={
                           startupNoteId === selectedNote.id
-                            ? "시작 노트 해제"
-                            : "시작 노트로 설정"
+                            ? "고정 노트 해제"
+                            : "고정 노트로 설정"
                         }
                         title={
                           startupNoteId === selectedNote.id
-                            ? "로그인 시 자동으로 열리는 시작 노트 (클릭하여 해제)"
-                            : "로그인 시 이 노트를 자동으로 열기"
+                            ? "목록 상단 핀 버튼으로 바로 이동할 수 있는 고정 노트 (클릭하여 해제)"
+                            : "목록 상단 핀 버튼으로 바로 이동할 고정 노트로 설정"
                         }
                       >
                         <StartupPinIcon active={startupNoteId === selectedNote.id} />
-                        {!isMobile && "시작 노트"}
+                        {!isMobile && "고정 노트"}
                       </button>
                     )}
                     {!autoFocusMode && !isSelectedNoteReadOnly && (

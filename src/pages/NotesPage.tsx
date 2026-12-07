@@ -50,12 +50,18 @@ import {
   getTransitionDialogMode,
   hasBlockingEdits as hasBlockingEditsForNote,
   shouldClearSelectedNoteOnGroupSelection,
+  shouldClearSelectedNoteWhenMissingFromGroup,
   shouldOpenTransitionForGroupSelection,
   shouldOpenTransitionForNoteSelection,
   shouldRevealMobileEditorForNoteSelection,
   shouldRevealMobileNotesPanelForGroupSelection,
   type PendingAction,
 } from "../lib/notesPageTransitions";
+import {
+  readLastWorkspaceState,
+  writeLastWorkspaceState,
+  type LastWorkspaceState,
+} from "../lib/lastWorkspaceState";
 import { TRASH_NOTES_SCOPE_KEY } from "../lib/noteCache";
 import { getNoteGroupSelectValue } from "../lib/noteGroupSelect";
 import {
@@ -78,14 +84,13 @@ import { useNotesData } from "./useNotesData";
 import { useNotePersistence } from "./useNotePersistence";
 
 type Props = {
+  accountKey?: string;
   username: string;
   accounts?: AccountSummary[];
   startupNoteId?: string | null;
-  startupGroupId?: string | null;
   passwordChangeRequired: boolean;
   onSessionChange?: (session: AuthSession) => void;
   onStartupNoteIdChange?: (noteId: string | null) => void;
-  onStartupGroupIdChange?: (groupId: string | null) => void;
   onPasswordChangeRequiredChange: (required: boolean) => void;
   onLogout: (nextSession: AuthSession | null) => void;
 };
@@ -102,19 +107,24 @@ type PendingGroupPerf = {
 };
 
 export default function NotesPage({
+  accountKey,
   username,
   accounts = [],
   startupNoteId = null,
-  startupGroupId = null,
   passwordChangeRequired,
   onSessionChange,
   onStartupNoteIdChange,
-  onStartupGroupIdChange,
   onPasswordChangeRequiredChange,
   onLogout,
 }: Props) {
   const navigate = useNavigate();
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(() => startupGroupId ?? null);
+  const resolvedAccountKey = accountKey || username;
+  const [initialWorkspace] = useState<LastWorkspaceState | null>(() =>
+    readLastWorkspaceState(resolvedAccountKey)
+  );
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
+    () => initialWorkspace?.groupId ?? null
+  );
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -128,8 +138,10 @@ export default function NotesPage({
   const [accountSwitchBusy, setAccountSwitchBusy] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const lastRefreshAtRef = useRef(0);
-  const startupAutoOpenHandledRef = useRef(false);
-  const crossGroupStartupNoteIdRef = useRef<string | null>(null);
+  const workspaceRestoreHandledRef = useRef(!initialWorkspace?.noteId);
+  const [isWorkspaceRestored, setIsWorkspaceRestored] = useState(
+    () => !initialWorkspace?.noteId
+  );
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" && window.matchMedia(MOBILE_MEDIA_QUERY).matches
   );
@@ -305,6 +317,7 @@ export default function NotesPage({
   const pendingGroupPerfRef = useRef<PendingGroupPerf | null>(null);
   const {
     groups,
+    groupsLoaded,
     notes,
     setNotes,
     notesLoadState,
@@ -391,11 +404,6 @@ export default function NotesPage({
     onNoteTrashed: (trashedNoteId) => {
       if (trashedNoteId === startupNoteId) {
         onStartupNoteIdChange?.(null);
-      }
-    },
-    onGroupDeleted: (deletedGroupId) => {
-      if (deletedGroupId === startupGroupId) {
-        onStartupGroupIdChange?.(null);
       }
     },
     hasBlockingEdits,
@@ -798,7 +806,8 @@ export default function NotesPage({
   }
 
   function applyGroupSelection(groupId: string | null) {
-    crossGroupStartupNoteIdRef.current = null;
+    workspaceRestoreHandledRef.current = true;
+    setIsWorkspaceRestored(true);
     if (PERF_DEBUG_ENABLED) {
       pendingGroupPerfRef.current = {
         groupId,
@@ -846,7 +855,6 @@ export default function NotesPage({
     const nextEditorState = getClearedNoteEditorState({ isMobile });
 
     resetPersistenceSession();
-    crossGroupStartupNoteIdRef.current = null;
     selectedNoteIdRef.current = null;
     selectedNoteUpdatedAtRef.current = null;
     setSelectedNote(nextEditorState.selectedNote);
@@ -867,15 +875,14 @@ export default function NotesPage({
     }
   }
 
-  function openNote(note: Note, options?: { isNewlyCreated?: boolean; isCrossGroupStartup?: boolean }) {
+  function openNote(note: Note, options?: { isNewlyCreated?: boolean }) {
     const noteOpenStart = PERF_DEBUG_ENABLED ? performance.now() : 0;
     const nextEditorState = getOpenedNoteEditorState({ note, isMobile });
     const initialDraftTitle = options?.isNewlyCreated ? "" : nextEditorState.title;
 
+    workspaceRestoreHandledRef.current = true;
+    setIsWorkspaceRestored(true);
     resetPersistenceSession();
-    if (!options?.isCrossGroupStartup) {
-      crossGroupStartupNoteIdRef.current = null;
-    }
     selectedNoteIdRef.current = note.id;
     selectedNoteUpdatedAtRef.current = note.updated_at;
     titleRef.current = initialDraftTitle;
@@ -923,6 +930,18 @@ export default function NotesPage({
     }
   }
 
+  function openNoteAcrossGroupIfNeeded(note: Note) {
+    if (
+      selectedGroupId === TRASH_NOTES_SCOPE_KEY ||
+      (selectedGroupId !== null && note.group_id !== selectedGroupId)
+    ) {
+      const nextGroupId = note.group_id ?? null;
+      setSelectedGroupId(nextGroupId);
+      void loadNotes(nextGroupId ?? undefined, { preferCache: true }).catch(() => {});
+    }
+    openNote(note);
+  }
+
   function selectNote(note: Note) {
     if (shouldOpenTransitionForNoteSelection({
       selectedNote,
@@ -947,44 +966,66 @@ export default function NotesPage({
     openNote(note);
   }
 
+  // 저장된 마지막 그룹이 삭제된 경우 전체 노트로 안전하게 폴백한다.
   useEffect(() => {
-    if (
-      startupAutoOpenHandledRef.current ||
-      !startupNoteId ||
-      selectedNote ||
-      notesLoadState !== "ready"
-    ) {
+    if (!groupsLoaded) return;
+    if (selectedGroupId === null || selectedGroupId === TRASH_NOTES_SCOPE_KEY) return;
+    const exists = groups.some((group) => group.id === selectedGroupId);
+    if (!exists) {
+      setSelectedGroupId(null);
+      void loadNotes(undefined, { preferCache: true }).catch(() => {});
+    }
+  }, [groups, groupsLoaded, selectedGroupId, loadNotes]);
+
+  // 재진입·새로고침·계정 전환 시 마지막으로 보던 노트를 복원한다.
+  useEffect(() => {
+    if (workspaceRestoreHandledRef.current) return;
+    const targetNoteId = initialWorkspace?.noteId ?? null;
+    if (!targetNoteId || selectedNote) {
+      workspaceRestoreHandledRef.current = true;
+      setIsWorkspaceRestored(true);
       return;
     }
+    if (notesLoadState !== "ready") return;
 
-    startupAutoOpenHandledRef.current = true;
-    const startupNote = notes.find(
-      (note) => note.id === startupNoteId && note.deleted_at == null
+    workspaceRestoreHandledRef.current = true;
+    const matchedNote = notes.find(
+      (note) => note.id === targetNoteId && note.deleted_at == null
     );
-    if (startupNote) {
-      openNote(startupNote);
+    if (matchedNote) {
+      openNote(matchedNote);
       return;
     }
 
     if (selectedGroupId !== null) {
-      void api.notes.get(startupNoteId)
+      void api.notes.get(targetNoteId)
         .then((fetchedNote) => {
           if (selectedNoteIdRef.current !== null) return;
-          if (fetchedNote.deleted_at != null) {
-            onStartupNoteIdChange?.(null);
-            return;
-          }
-          crossGroupStartupNoteIdRef.current = fetchedNote.id;
-          openNote(fetchedNote, { isCrossGroupStartup: true });
+          if (fetchedNote.deleted_at != null) return;
+          openNoteAcrossGroupIfNeeded(fetchedNote);
         })
         .catch(() => {
-          onStartupNoteIdChange?.(null);
+          // 삭제되었거나 접근 불가한 노트는 조용히 복원을 건너뛴다.
+        })
+        .finally(() => {
+          setIsWorkspaceRestored(true);
         });
       return;
     }
 
-    onStartupNoteIdChange?.(null);
-  }, [notesLoadState, notes, selectedGroupId, selectedNote, startupNoteId, onStartupNoteIdChange]);
+    setIsWorkspaceRestored(true);
+  }, [initialWorkspace, loadNotes, notes, notesLoadState, selectedGroupId, selectedNote]);
+
+  // 현재 작업 위치(그룹·노트)를 계정별로 저장한다. (휴지통 및 삭제된 노트는 제외)
+  useEffect(() => {
+    if (!isWorkspaceRestored) return;
+    if (selectedGroupId === TRASH_NOTES_SCOPE_KEY) return;
+    if (selectedNote && selectedNote.deleted_at != null) return;
+    writeLastWorkspaceState(resolvedAccountKey, {
+      groupId: selectedGroupId,
+      noteId: selectedNote?.id ?? null,
+    });
+  }, [isWorkspaceRestored, resolvedAccountKey, selectedGroupId, selectedNote]);
 
   async function handleToggleStartupNote(noteId: string) {
     const nextNoteId = startupNoteId === noteId ? null : noteId;
@@ -993,33 +1034,58 @@ export default function NotesPage({
       onStartupNoteIdChange?.(result.startupNoteId);
       showToast({
         message: result.startupNoteId
-          ? "로그인 시 자동으로 열리는 시작 노트로 설정했습니다."
-          : "시작 노트 설정을 해제했습니다.",
+          ? "고정 노트로 설정했습니다. 목록 상단 핀 버튼으로 언제든 바로 이동할 수 있습니다."
+          : "고정 노트 설정을 해제했습니다.",
       });
     } catch (error) {
       showToast({
         tone: "error",
-        message: error instanceof ApiError ? error.message : "시작 노트 설정을 변경하지 못했습니다.",
+        message: error instanceof ApiError ? error.message : "고정 노트 설정을 변경하지 못했습니다.",
       });
     }
   }
 
-  async function handleToggleStartupGroup(groupId: string) {
-    const nextGroupId = startupGroupId === groupId ? null : groupId;
-    try {
-      const result = await api.auth.setStartupGroup(nextGroupId);
-      onStartupGroupIdChange?.(result.startupGroupId);
-      showToast({
-        message: result.startupGroupId
-          ? "로그인 시 자동으로 열리는 시작 그룹으로 설정했습니다."
-          : "시작 그룹 설정을 해제했습니다.",
-      });
-    } catch (error) {
-      showToast({
-        tone: "error",
-        message: error instanceof ApiError ? error.message : "시작 그룹 설정을 변경하지 못했습니다.",
-      });
+  async function handleOpenPinnedNote() {
+    if (!startupNoteId) return;
+    if (selectedNote?.id === startupNoteId) {
+      const nextMobilePanel = getNextMobilePanelAfterNoteSelection(isMobile);
+      if (nextMobilePanel) {
+        setMobilePanel(nextMobilePanel);
+      }
+      return;
     }
+
+    const localMatch = notes.find(
+      (note) => note.id === startupNoteId && note.deleted_at == null
+    );
+    let targetNote: Note | null = localMatch ?? null;
+
+    if (!targetNote) {
+      try {
+        const fetched = await api.notes.get(startupNoteId);
+        if (fetched.deleted_at != null) {
+          onStartupNoteIdChange?.(null);
+          showToast({ message: "고정 노트가 휴지통에 있어 설정을 해제했습니다." });
+          return;
+        }
+        targetNote = fetched;
+      } catch {
+        onStartupNoteIdChange?.(null);
+        showToast({ tone: "error", message: "고정 노트를 찾을 수 없어 설정을 해제했습니다." });
+        return;
+      }
+    }
+
+    if (shouldOpenTransitionForNoteSelection({
+      selectedNote,
+      nextNote: targetNote,
+      saveStatus,
+    })) {
+      openTransitionDialog({ type: "select-note", note: targetNote });
+      return;
+    }
+
+    openNoteAcrossGroupIfNeeded(targetNote);
   }
 
   async function switchAccountImmediately(userId: string) {
@@ -1064,8 +1130,8 @@ export default function NotesPage({
     setIsRefreshing(true);
     try {
       await Promise.all([
-        loadGroups({ preferCache: false }),
-        loadNotes(selectedGroupId ?? undefined, { preferCache: false }),
+        loadGroups({ preferCache: true }),
+        loadNotes(selectedGroupId ?? undefined, { preferCache: true }),
       ]);
 
       const currentNoteId = selectedNoteIdRef.current;
@@ -1073,13 +1139,17 @@ export default function NotesPage({
         try {
           const latestNote = await api.notes.get(currentNoteId);
           if (selectedNoteIdRef.current === currentNoteId) {
-            selectedNoteUpdatedAtRef.current = latestNote.updated_at;
-            titleRef.current = latestNote.title;
-            contentRef.current = latestNote.content;
-            setSelectedNote(latestNote);
-            setTitle(latestNote.title);
-            setContent(latestNote.content);
-            updateNoteAcrossCaches(latestNote);
+            if (latestNote.deleted_at != null && selectedGroupId !== TRASH_NOTES_SCOPE_KEY) {
+              clearSelectedNoteView();
+            } else {
+              selectedNoteUpdatedAtRef.current = latestNote.updated_at;
+              titleRef.current = latestNote.title;
+              contentRef.current = latestNote.content;
+              setSelectedNote(latestNote);
+              setTitle(latestNote.title);
+              setContent(latestNote.content);
+              updateNoteAcrossCaches(latestNote);
+            }
           }
         } catch (error) {
           if (error instanceof ApiError && error.code === "NOT_FOUND") {
@@ -1121,7 +1191,7 @@ export default function NotesPage({
 
   async function executePendingAction(action: PendingAction) {
     if (action.type === "select-note") {
-      openNote(action.note);
+      openNoteAcrossGroupIfNeeded(action.note);
       return;
     }
 
@@ -1164,14 +1234,15 @@ export default function NotesPage({
   }
 
   useEffect(() => {
-    if (!selectedNote || selectedGroupId === null) return;
-    if (crossGroupStartupNoteIdRef.current === selectedNote.id) return;
-
-    const noteStillVisible = notes.some((note) => note.id === selectedNote.id);
-    if (!noteStillVisible) {
+    if (shouldClearSelectedNoteWhenMissingFromGroup({
+      selectedNote,
+      selectedGroupId,
+      notes,
+      notesLoadState,
+    })) {
       clearSelectedNoteView();
     }
-  }, [notes, selectedGroupId, selectedNote, isMobile]);
+  }, [notes, notesLoadState, selectedGroupId, selectedNote, isMobile]);
 
 
   async function handleDialogPrimaryAction() {
@@ -1481,9 +1552,8 @@ export default function NotesPage({
         onToggleStartupNote={(noteId) => {
           void handleToggleStartupNote(noteId);
         }}
-        startupGroupId={startupGroupId}
-        onToggleStartupGroup={(groupId) => {
-          void handleToggleStartupGroup(groupId);
+        onOpenPinnedNote={() => {
+          void handleOpenPinnedNote();
         }}
         defaultPreviewEnabled={defaultPreviewEnabled}
         onDefaultPreviewEnabledChange={handleDefaultPreviewEnabledChange}

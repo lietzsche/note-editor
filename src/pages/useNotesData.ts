@@ -47,6 +47,7 @@ export function useNotesData({
   pendingGroupPerfRef,
 }: UseNotesDataArgs) {
   const [groups, setGroups] = useState<Group[]>([]);
+  const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
   const [notesLoadState, setNotesLoadState] = useState<LoadState>("idle");
   const [groupReorderStatus, setGroupReorderStatus] = useState<"idle" | "saving" | "error">("idle");
@@ -99,6 +100,7 @@ export function useNotesData({
       const snapshot = cloneGroups(data);
       groupsCacheRef.current = snapshot;
       setGroups(snapshot);
+      setGroupsLoaded(true);
       return snapshot;
     } catch (error) {
       if (!cached) throw error;
@@ -339,6 +341,7 @@ export function useNotesData({
 
   return {
     groups,
+    groupsLoaded,
     notes,
     setNotes,
     notesLoadState,

@@ -186,8 +186,8 @@ describe("AccountSwitcherSection", () => {
   });
 });
 
-describe("Startup note UI", () => {
-  it("shows a startup badge only on the configured startup note in SortableNoteList", () => {
+describe("Pinned note UI", () => {
+  it("shows a pinned badge only on the configured pinned note in SortableNoteList", () => {
     const html = renderToStaticMarkup(
       <SortableNoteList
         notes={[
@@ -209,7 +209,7 @@ describe("Startup note UI", () => {
     );
 
     expect(html).toContain("startup-note-badge");
-    expect(html).toContain("시작");
+    expect(html).toContain("고정");
   });
 
   it("shows compact collapsed account switcher trigger inside desktop account popover", () => {
@@ -220,7 +220,29 @@ describe("Startup note UI", () => {
     expect(html).not.toContain("@work");
   });
 
-  it("shows a direct startup note toggle button in the editor toolbar and hides it in trash or auto-focus mode", () => {
+  it("shows a 1-click pinned note jump button in the note list header only when a pinned note is set", () => {
+    const withPinned = renderToStaticMarkup(
+      <NotesPageLayout
+        {...createLayoutProps({
+          startupNoteId: "n1",
+          onOpenPinnedNote: noop,
+        })}
+      />
+    );
+    expect(withPinned).toContain('aria-label="고정 노트로 이동"');
+
+    const withoutPinned = renderToStaticMarkup(
+      <NotesPageLayout
+        {...createLayoutProps({
+          startupNoteId: null,
+          onOpenPinnedNote: noop,
+        })}
+      />
+    );
+    expect(withoutPinned).not.toContain('aria-label="고정 노트로 이동"');
+  });
+
+  it("shows a direct pinned note toggle button in the editor toolbar and hides it in trash or auto-focus mode", () => {
     const activeNote = {
       id: "n1",
       title: "데일리 노트",
@@ -239,9 +261,9 @@ describe("Startup note UI", () => {
         })}
       />
     );
-    expect(desktopActive).toContain('aria-label="시작 노트 해제"');
+    expect(desktopActive).toContain('aria-label="고정 노트 해제"');
     expect(desktopActive).toContain('aria-pressed="true"');
-    expect(desktopActive).toContain("시작 노트");
+    expect(desktopActive).toContain("고정 노트");
 
     const mobileInactive = renderToStaticMarkup(
       <NotesPageLayout
@@ -254,7 +276,7 @@ describe("Startup note UI", () => {
         })}
       />
     );
-    expect(mobileInactive).toContain('aria-label="시작 노트로 설정"');
+    expect(mobileInactive).toContain('aria-label="고정 노트로 설정"');
     expect(mobileInactive).toContain('aria-pressed="false"');
 
     const trashedNote = renderToStaticMarkup(
@@ -266,7 +288,7 @@ describe("Startup note UI", () => {
         })}
       />
     );
-    expect(trashedNote).not.toContain('aria-label="시작 노트로 설정"');
+    expect(trashedNote).not.toContain('aria-label="고정 노트로 설정"');
   });
 });
 
