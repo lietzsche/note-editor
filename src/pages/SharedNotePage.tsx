@@ -5,6 +5,7 @@ import { MarkdownPreview } from "../components/MarkdownPreview";
 import ThemeToggle from "../components/ThemeToggle";
 import { api, type SharedNote } from "../lib/api";
 import { copyText } from "../lib/editorProductivity";
+import { isHtmlDocumentContent } from "../lib/htmlPreview";
 import type { CopyStatus } from "../lib/noteEditorSession";
 
 type SharedNoteViewState =
@@ -69,6 +70,7 @@ export function SharedNoteView({ state }: { state: SharedNoteViewState }) {
   }
 
   const { note } = state;
+  const isHtmlContent = isHtmlDocumentContent(note.content);
 
   async function handleCopyContent() {
     const result = await copyText(
@@ -103,7 +105,9 @@ export function SharedNoteView({ state }: { state: SharedNoteViewState }) {
           </p>
         </header>
 
-        <div className="shared-note-card__content">
+        <div
+          className={`shared-note-card__content ${isHtmlContent ? "shared-note-card__content--html" : ""}`.trim()}
+        >
           <MarkdownPreview
             content={note.content}
             interactive={false}

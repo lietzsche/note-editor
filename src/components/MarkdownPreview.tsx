@@ -1,6 +1,13 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {
+  HTML_PREVIEW_SANDBOX,
+  extractHtmlDocumentTitle,
+  isHtmlDocumentContent,
+  prepareHtmlPreviewDocument,
+} from "../lib/htmlPreview";
 import { isSafeMarkdownHref } from "../lib/markdownTaskToggle";
+import { type Theme, useTheme } from "../lib/theme";
 
 export interface MarkdownPreviewProps {
   content: string;
@@ -8,6 +15,7 @@ export interface MarkdownPreviewProps {
   onToggleTask?: (taskIndex: number) => void;
   emptyText?: string;
   className?: string;
+  theme?: Theme;
 }
 
 export function MarkdownPreview({
@@ -16,11 +24,32 @@ export function MarkdownPreview({
   onToggleTask,
   emptyText = "빈 본문입니다.",
   className = "",
+  theme,
 }: MarkdownPreviewProps) {
+  const { theme: activeTheme } = useTheme();
+  const resolvedTheme = theme ?? activeTheme;
+
   if (!content.trim()) {
     return (
       <div className={`markdown-preview ${className}`.trim()}>
         <p className="markdown-preview__empty">{emptyText}</p>
+      </div>
+    );
+  }
+
+  if (isHtmlDocumentContent(content)) {
+    const iframeTitle = extractHtmlDocumentTitle(content) ?? "HTML 문서 미리보기";
+    const srcDoc = prepareHtmlPreviewDocument(content, resolvedTheme);
+
+    return (
+      <div className={`html-preview ${className}`.trim()}>
+        <iframe
+          className="html-preview__frame"
+          title={iframeTitle}
+          sandbox={HTML_PREVIEW_SANDBOX}
+          srcDoc={srcDoc}
+          referrerPolicy="no-referrer"
+        />
       </div>
     );
   }

@@ -64,4 +64,35 @@ describe("MarkdownPreview", () => {
 
     expect(markup).toContain("비어 있습니다.");
   });
+
+  it("renders standalone HTML documents inside a strictly sandboxed iframe", () => {
+    const htmlContent = [
+      "<!doctype html>",
+      "<html lang=\"ko\">",
+      "<head><title>Bain 의견 검토</title><style>body{color:#111}</style></head>",
+      "<body><main><h1>검토 문서</h1><a href=\"https://example.com\">참고</a></main></body>",
+      "</html>",
+    ].join("\n");
+
+    const markup = renderToStaticMarkup(
+      <MarkdownPreview content={htmlContent} theme="dark" />
+    );
+
+    expect(markup).toContain("class=\"html-preview\"");
+    expect(markup).toContain("<iframe");
+    expect(markup).toContain("title=\"Bain 의견 검토\"");
+    expect(markup).toContain("sandbox=\"allow-popups allow-popups-to-escape-sandbox\"");
+    expect(markup).not.toContain("allow-scripts");
+    expect(markup).not.toContain("allow-same-origin");
+    expect(markup).toContain("data-theme=&quot;dark&quot;");
+    expect(markup).toContain("target=&quot;_blank&quot;");
+  });
+
+  it("falls back to a default iframe title when HTML document has no title tag", () => {
+    const markup = renderToStaticMarkup(
+      <MarkdownPreview content="<html><body><p>본문</p></body></html>" />
+    );
+
+    expect(markup).toContain("title=\"HTML 문서 미리보기\"");
+  });
 });

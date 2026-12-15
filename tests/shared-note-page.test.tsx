@@ -54,4 +54,20 @@ describe("SharedNoteView", () => {
     expect(markup).toContain("type=\"checkbox\"");
     expect(markup).toContain("disabled=\"\"");
   });
+
+  it("renders shared HTML note content inside a sandboxed iframe container", () => {
+    const note: SharedNote = {
+      title: "HTML 리포트",
+      content: "<!doctype html><html lang=\"ko\"><head><title>리포트</title></head><body><h1>내용</h1></body></html>",
+      updated_at: "2026-12-15T12:00:00.000Z",
+      shared: true,
+    };
+
+    const markup = renderToStaticMarkup(<SharedNoteView state={{ kind: "ready", note }} />);
+
+    expect(markup).toContain("shared-note-card__content--html");
+    expect(markup).toContain("<iframe");
+    expect(markup).toContain("sandbox=\"allow-popups allow-popups-to-escape-sandbox\"");
+    expect(markup).toContain("title=\"리포트\"");
+  });
 });

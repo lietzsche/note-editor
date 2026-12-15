@@ -31,6 +31,7 @@ import {
   resolvePreviewSwipeDirection,
   type TouchPoint,
 } from "../lib/notePreviewNavigation";
+import { isHtmlDocumentContent } from "../lib/htmlPreview";
 import type { MarkdownFormatType } from "../lib/markdownFormat";
 import ThemeToggle from "./ThemeToggle";
 import "../styles/slim-sidebar.css";
@@ -316,6 +317,7 @@ export function NotesPageLayout({
   const totalMatchCount = titleMatchCount + contentMatchCount;
   const showSearchContextPanel = searchContextVisible && totalMatchCount > 0;
   const hasHiddenSearchContext = !searchContextVisible && totalMatchCount > 0;
+  const isHtmlPreview = editorMode === "preview" && isHtmlDocumentContent(content);
   const editorDialogRef = useModalFocus<HTMLDivElement>({
     active: Boolean(dialogMode),
     onEscape: onDialogCancelAction,
@@ -1349,9 +1351,11 @@ export function NotesPageLayout({
               {editorMode === "preview" ? (
                 <div
                   ref={previewContainerRef}
+                  className={isHtmlPreview ? "markdown-preview-container--html" : undefined}
                   style={{
                     ...styles.markdownPreviewContainer,
                     ...(isMobile ? { ...styles.markdownPreviewContainerMobile, touchAction: "pan-y" } : {}),
+                    ...(isHtmlPreview ? { display: "flex", flexDirection: "column", padding: 0 } : {}),
                   }}
                   onDoubleClick={
                     !isMobile && !isSelectedNoteReadOnly && onEditorModeChange
