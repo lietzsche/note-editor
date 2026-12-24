@@ -1351,7 +1351,11 @@ export function NotesPageLayout({
               {editorMode === "preview" ? (
                 <div
                   ref={previewContainerRef}
-                  className={isHtmlPreview ? "markdown-preview-container--html" : undefined}
+                  className={
+                    isHtmlPreview
+                      ? "markdown-preview-container--html"
+                      : "markdown-preview-container--full-width"
+                  }
                   style={{
                     ...styles.markdownPreviewContainer,
                     ...(isMobile ? { ...styles.markdownPreviewContainerMobile, touchAction: "pan-y" } : {}),

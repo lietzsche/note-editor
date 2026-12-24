@@ -10,6 +10,11 @@
   overflow-wrap: anywhere;
 }
 
+.markdown-preview-container--full-width > .markdown-preview {
+  max-width: none;
+  margin-inline: 0;
+}
+
 .markdown-preview > *:first-child {
   margin-top: 0;
 }
@@ -250,6 +255,10 @@
   margin: 44px auto 12px;
   padding-top: 20px;
   border-top: 1px solid var(--color-border-subtle);
+}
+
+.markdown-preview-container--full-width > .preview-chapter-nav {
+  max-width: none;
 }
 
 .preview-chapter-nav__meta {
