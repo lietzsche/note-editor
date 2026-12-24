@@ -53,6 +53,7 @@ describe("SharedNoteView", () => {
     expect(markup).toContain("<strong>중요</strong>");
     expect(markup).toContain("type=\"checkbox\"");
     expect(markup).toContain("disabled=\"\"");
+    expect(markup).not.toContain("markdown-preview-container--full-width");
   });
 
   it("renders shared HTML note content inside a sandboxed iframe container", () => {

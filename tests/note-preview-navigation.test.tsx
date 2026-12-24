@@ -357,4 +357,110 @@ describe("Sidebar refresh button", () => {
     expect(desktopCollapsedPreview).not.toContain('aria-label="노트 새로고침"');
     expect(desktopCollapsedPreview).toContain('aria-label="미리보기 새로고침"');
   });
+
+  it("applies full-width preview container class for markdown notes and html class for HTML documents", () => {
+    const noop = () => {};
+    const markdownNote = makeNote("n1", "마크다운 노트", 0);
+    const htmlNote: Note = {
+      ...makeNote("n2", "HTML 문서", 1),
+      content: "<!doctype html><html><body><h1>리포트</h1></body></html>",
+    };
+
+    const baseLayoutProps: ComponentProps<typeof NotesPageLayout> = {
+      styles,
+      isMobile: false,
+      mobilePanel: "editor",
+      setMobilePanel: noop,
+      showGroupsPanel: true,
+      showNotesPanel: true,
+      showEditorPanel: true,
+      username: "tester",
+      groups: [],
+      selectedGroupId: null,
+      isTrashView: false,
+      currentGroupLabel: "전체 노트",
+      defaultGroupId: null,
+      defaultGroupName: "미분류",
+      groupListStatusLabel: "",
+      noteListStatusLabel: "",
+      notes: [markdownNote, htmlNote],
+      totalNotesCount: 2,
+      notesLoadState: "ready",
+      selectedNote: markdownNote,
+      searchQuery: "",
+      selectedNoteGroupValue: "",
+      title: markdownNote.title,
+      content: markdownNote.content,
+      saveLabel: "저장됨",
+      saveStatus: "saved",
+      selectedNoteDeletedAtLabel: null,
+      charCount: markdownNote.content.length,
+      countStatus: "count-ready",
+      newGroupName: "",
+      groupReorderBusy: false,
+      noteReorderBusy: false,
+      dialogMode: null,
+      dialogTitle: "",
+      dialogDescription: "",
+      primaryDialogLabel: "",
+      isConflictDialog: false,
+      conflictNote: null,
+      hasPendingAction: false,
+      perfDebugEnabled: false,
+      perfSamples: [],
+      onLogout: noop,
+      onOpenGuide: noop,
+      onOpenAccountSecurity: noop,
+      onSelectGroup: noop,
+      onRenameGroup: noop,
+      onDeleteGroup: noop,
+      onReorderGroups: noop,
+      onCreateGroup: noop,
+      onNewGroupNameChange: noop,
+      onCreateNote: noop,
+      onSearchQueryChange: noop,
+      onClearSearch: noop,
+      onSelectNote: noop,
+      onDeleteNote: noop,
+      onRestoreNote: noop,
+      onPermanentDeleteNote: noop,
+      onMoveNoteGroup: noop,
+      onReorderNotes: noop,
+      onTitleChange: noop,
+      onContentChange: noop,
+      onMoveSelectedNoteGroup: noop,
+      onRetrySave: noop,
+      onOpenConflictDialog: noop,
+      onCopy: noop,
+      onDialogPrimaryAction: noop,
+      onDialogDiscardAction: noop,
+      onDialogCancelAction: noop,
+      shareInfo: null,
+      shareLoading: false,
+      shareError: null,
+      onShareToggle: noop,
+      zenMode: false,
+      onToggleZenMode: noop,
+      editorMode: "preview",
+      onEditorModeChange: noop,
+    };
+
+    const markdownPreviewHtml = renderToStaticMarkup(
+      <NotesPageLayout {...baseLayoutProps} />
+    );
+    expect(markdownPreviewHtml).toContain('class="markdown-preview-container--full-width"');
+    expect(markdownPreviewHtml).not.toContain('class="markdown-preview-container--html"');
+    expect(markdownPreviewHtml).toContain('class="preview-chapter-nav"');
+
+    const htmlPreviewMarkup = renderToStaticMarkup(
+      <NotesPageLayout
+        {...baseLayoutProps}
+        selectedNote={htmlNote}
+        title={htmlNote.title}
+        content={htmlNote.content}
+      />
+    );
+    expect(htmlPreviewMarkup).toContain('class="markdown-preview-container--html"');
+    expect(htmlPreviewMarkup).not.toContain('class="markdown-preview-container--full-width"');
+  });
 });

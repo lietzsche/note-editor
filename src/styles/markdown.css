@@ -172,6 +172,12 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.markdown-preview img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-sm);
+}
+
 .markdown-preview__empty {
   color: var(--color-text-muted);
   font-size: var(--font-size-md);
@@ -259,6 +265,7 @@
 
 .markdown-preview-container--full-width > .preview-chapter-nav {
   max-width: none;
+  margin-inline: 0;
 }
 
 .preview-chapter-nav__meta {
